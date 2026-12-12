@@ -25,12 +25,15 @@ const BECH32_GARBAGE_RE = /^[^\s1]{0,12}1[023456789acdefghjklmnpqrstuvwxyz]{30,}
 
 // Common TLDs used to detect bare URLs (no protocol) like "example.com" or "github.com/path".
 const _TLD = "com|net|org|io|co|app|dev|xyz|me|info|biz|gov|edu|tv|fm|gg|ai|so|uk|us|ca|au|de|fr|jp|br|ru|in|it|nl|es|pl|se|no|fi|ch|be|nz|mx|sg|hk|za|ae|ng|ke|ly|sh|social|media|news";
-const _BARE = `(?:www\\.[^\\s<>'"]+|[a-zA-Z0-9][a-zA-Z0-9.-]*\\.(?:${_TLD})[^\\s<>'"]*)`;
+// Host = dot-separated non-empty labels ending in a known TLD that isn't followed by
+// more letters (so "easy...run" or "a.company" aren't links), then an optional path.
+const _HOST = `[a-zA-Z0-9][a-zA-Z0-9-]*(?:\\.[a-zA-Z0-9-]+)*\\.(?:${_TLD})(?![a-zA-Z0-9-])`;
+const _BARE = `(?:www\\.[^\\s<>'"]+|${_HOST}(?:[/?#:][^\\s<>'"]*)?)`;
 const SPLIT_RE = new RegExp(
   `(https?://[^\\s<>'"]+|(?<!\\S)${_BARE}|nostr:${MENTION_BODY_SRC}|(?<!\\S)${MENTION_BODY_SRC}|#[a-zA-Z0-9][a-zA-Z0-9_]+|(?<!\\S)@\\S+|:[a-zA-Z0-9_]+:)`,
   "gi"
 );
-const BARE_URL_RE = new RegExp(`^(?:www\\.|[a-zA-Z0-9][a-zA-Z0-9.-]*\\.(?:${_TLD}))`, "i");
+const BARE_URL_RE = new RegExp(`^(?:www\\.|${_HOST})`, "i");
 
 // Order matters: ***bold-italic*** before **bold** before *italic*, all before single *.
 // Excludes newlines and delimiter chars inside spans to prevent runaway matches.
@@ -65,14 +68,13 @@ function applyInlineMarkdown(text, keyPrefix) {
 export default function NoteText({ content, profiles, onOpenProfile, onOpenHashtag, customEmojis, mentionPubkeys, className = "note-text", style = {} }) {
   const parts = linkPlainMentions(content, mentionPubkeys, profiles).split(SPLIT_RE);
 
-  const handleMention = mention => {
-    if (!onOpenProfile) return;
+  // Plain "@handle" text: link only when a loaded profile's name matches, else leave as text
+  const findHandle = mention => {
     const handle = mention.slice(1).toLowerCase();
-    const match = Object.entries(profiles || {}).find(([, p]) =>
+    return Object.entries(profiles || {}).find(([, p]) =>
       p.name?.toLowerCase() === handle ||
       p.name?.toLowerCase().replace(/\s+/g, "") === handle
-    );
-    if (match) onOpenProfile(match[0]);
+    )?.[0] ?? null;
   };
 
   const renderMention = (key, { pubkey, trailing }) => (
@@ -110,12 +112,17 @@ export default function NoteText({ content, profiles, onOpenProfile, onOpenHasht
         elements.push(renderMention(i, decoded));
         prevWasDecodedNostr = true;
       } else {
-        elements.push(
-          <span key={i} className="ix-mention" style={{ cursor: "pointer" }}
-            onClick={e => { e.stopPropagation(); handleMention(part); }}>
-            {part}
-          </span>
-        );
+        const pk = findHandle(part);
+        if (pk) {
+          elements.push(
+            <span key={i} className="ix-mention" style={{ cursor: "pointer" }}
+              onClick={e => { e.stopPropagation(); onOpenProfile?.(pk); }}>
+              {part}
+            </span>
+          );
+        } else {
+          elements.push(...applyInlineMarkdown(part, i));
+        }
         prevWasDecodedNostr = false;
       }
 
