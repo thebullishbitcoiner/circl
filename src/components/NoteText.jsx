@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { displayName, decodeMentionToken, MENTION_BODY_SRC } from "../utils.js";
+import { displayName, decodeMentionToken, MENTION_BODY_SRC, linkPlainMentions } from "../utils.js";
 
 function trimUrlToken(url) {
   return url.replace(/(?:[),.;:!?*»\]}]|[^\x00-\x7F])+$/, "");
@@ -62,8 +62,8 @@ function applyInlineMarkdown(text, keyPrefix) {
   return parts;
 }
 
-export default function NoteText({ content, profiles, onOpenProfile, onOpenHashtag, customEmojis, className = "note-text", style = {} }) {
-  const parts = content.split(SPLIT_RE);
+export default function NoteText({ content, profiles, onOpenProfile, onOpenHashtag, customEmojis, mentionPubkeys, className = "note-text", style = {} }) {
+  const parts = linkPlainMentions(content, mentionPubkeys, profiles).split(SPLIT_RE);
 
   const handleMention = mention => {
     if (!onOpenProfile) return;

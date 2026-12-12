@@ -518,6 +518,12 @@ export default function NoteContent({
     return map;
   }, [tags]);
 
+  // p-tagged pubkeys, for clients that write mentions as plain "@Name" text
+  const mentionPubkeys = useMemo(
+    () => (tags || []).filter(t => t[0] === "p" && typeof t[1] === "string").map(t => t[1]),
+    [tags]
+  );
+
   // Collect all media items in document order for bottom-mosaic layout
   const allMediaItems = useMemo(() => {
     const items = [];
@@ -645,6 +651,7 @@ export default function NoteContent({
           onOpenProfile={onOpenProfile}
           onOpenHashtag={onOpenHashtag}
           customEmojis={customEmojis}
+          mentionPubkeys={mentionPubkeys}
           className={isBigFont ? `${className} note-text-big` : className}
           style={style}
         />

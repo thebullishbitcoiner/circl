@@ -855,3 +855,34 @@ export function rankPeopleResults(results, followSet, isTrusted) {
     .sort((a, b) => a[0] - b[0] || a[1] - b[1])
     .map(r => r[2]);
 }
+
+/**
+ * Some clients write a mention as plain "@Display Name" text plus a `p` tag,
+ * instead of a nostr:npub URI. Rewrite those to nostr:npub URIs so they render
+ * as one mention. Only names of the note's own p-tagged pubkeys are matched
+ * (display_name/displayName/name, longest first, case-insensitive), and the
+ * name must not run straight into another letter/digit.
+ */
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export function linkPlainMentions(content, pubkeys, profiles) {
+  if (!content || !pubkeys?.length || !content.includes("@")) return content;
+  const byName = new Map();
+  for (const pk of pubkeys) {
+    const k = normPubkey(pk);
+    const p = profiles?.[k];
+    if (!p) continue;
+    for (const n of [p.display_name, p.displayName, p.name]) {
+      const name = typeof n === "string" ? n.trim() : "";
+      if (name && !byName.has(name.toLowerCase())) byName.set(name.toLowerCase(), k);
+    }
+  }
+  if (!byName.size) return content;
+  const names = [...byName.keys()].sort((a, b) => b.length - a.length).map(escapeRe);
+  let re;
+  try { re = new RegExp(`(?<!\\S)@(${names.join("|")})(?![\\p{L}\\p{N}_])`, "giu"); }
+  catch { return content; }
+  return content.replace(re, (m, name) => {
+    const pk = byName.get(name.toLowerCase());
+    try { return pk ? `nostr:${nip19Lib.npubEncode(pk)}` : m; } catch { return m; }
+  });
+}
