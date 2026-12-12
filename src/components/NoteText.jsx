@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { displayName, decodeMentionToken, MENTION_BODY_SRC, linkPlainMentions } from "../utils.js";
+import { displayName, decodeMentionToken, MENTION_BODY_SRC } from "../utils.js";
 
 function trimUrlToken(url) {
   return url.replace(/(?:[),.;:!?*»\]}]|[^\x00-\x7F])+$/, "");
@@ -65,8 +65,8 @@ function applyInlineMarkdown(text, keyPrefix) {
   return parts;
 }
 
-export default function NoteText({ content, profiles, onOpenProfile, onOpenHashtag, customEmojis, mentionPubkeys, className = "note-text", style = {} }) {
-  const parts = linkPlainMentions(content, mentionPubkeys, profiles).split(SPLIT_RE);
+export default function NoteText({ content, profiles, onOpenProfile, onOpenHashtag, customEmojis, mentionHandles, className = "note-text", style = {} }) {
+  const parts = content.split(SPLIT_RE);
 
   // Plain "@handle" text: link only when a loaded profile's name matches, else leave as text
   const findHandle = mention => {
@@ -112,13 +112,20 @@ export default function NoteText({ content, profiles, onOpenProfile, onOpenHasht
         elements.push(renderMention(i, decoded));
         prevWasDecodedNostr = true;
       } else {
-        const pk = findHandle(part);
+        // "@word," → link "@word", keep the punctuation as text
+        const word = (part.match(/^@[\p{L}\p{N}_][\p{L}\p{N}_.-]*/u)?.[0] ?? part).replace(/[.-]+$/, "");
+        const pk = (word.length > 1 && mentionHandles?.get(word.toLowerCase())) || findHandle(part);
         if (pk) {
+          const linked = mentionHandles?.get(word.toLowerCase()) === pk ? word : part;
           elements.push(
-            <span key={i} className="ix-mention" style={{ cursor: "pointer" }}
-              onClick={e => { e.stopPropagation(); onOpenProfile?.(pk); }}>
-              {part}
-            </span>
+            <Fragment key={i}>
+              <span className="ix-mention" style={{ cursor: "pointer" }}
+                title={`@${displayName(pk, profiles)}`}
+                onClick={e => { e.stopPropagation(); onOpenProfile?.(pk); }}>
+                {linked}
+              </span>
+              {part.slice(linked.length)}
+            </Fragment>
           );
         } else {
           elements.push(...applyInlineMarkdown(part, i));

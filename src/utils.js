@@ -1,6 +1,6 @@
 import * as nip19Lib from "nostr-tools/nip19";
 import { decodeInvoice } from "@getalby/lightning-tools";
-import { getActivePubkey } from "./nostr.js";
+import { getActivePubkey, knownProfileNames } from "./nostr.js";
 import {
   getCalendarEventTitle,
   getCalendarEventSummary,
@@ -859,30 +859,53 @@ export function rankPeopleResults(results, followSet, isTrusted) {
 /**
  * Some clients write a mention as plain "@Display Name" text plus a `p` tag,
  * instead of a nostr:npub URI. Rewrite those to nostr:npub URIs so they render
- * as one mention. Only names of the note's own p-tagged pubkeys are matched
- * (display_name/displayName/name, longest first, case-insensitive), and the
- * name must not run straight into another letter/digit.
+ * as one mention showing the current name. Only the note's own p-tagged
+ * pubkeys are matched, against their current names and any previous names
+ * this app has seen (so a later rename still matches), longest first,
+ * case-insensitive; the name must not run straight into another letter/digit.
+ *
+ * When a name can't be matched (renamed before we ever saw the old name), the
+ * extent of the old name in the text is unknown, so only the "@word" is linked:
+ * if the leftover "@words" and leftover tagged pubkeys are equal in number they
+ * are paired in order and returned in `handles` ("@word" lowercased → pubkey).
  */
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const NO_MENTIONS = { content: "", handles: null };
 export function linkPlainMentions(content, pubkeys, profiles) {
-  if (!content || !pubkeys?.length || !content.includes("@")) return content;
+  if (!content || !pubkeys?.length || !content.includes("@")) return { ...NO_MENTIONS, content: content || "" };
+  const tagged = [...new Set(pubkeys.map(normPubkey).filter(isHexPubkey))];
   const byName = new Map();
-  for (const pk of pubkeys) {
-    const k = normPubkey(pk);
+  for (const k of tagged) {
     const p = profiles?.[k];
-    if (!p) continue;
-    for (const n of [p.display_name, p.displayName, p.name]) {
-      const name = typeof n === "string" ? n.trim() : "";
-      if (name && !byName.has(name.toLowerCase())) byName.set(name.toLowerCase(), k);
+    const names = [p?.display_name, p?._raw?.display_name, p?._raw?.displayName, p?._raw?.name, p?.name, ...knownProfileNames(k)];
+    for (const n of names) {
+      const name = typeof n === "string" ? n.trim().toLowerCase() : "";
+      if (name && !byName.has(name)) byName.set(name, k);
     }
   }
-  if (!byName.size) return content;
-  const names = [...byName.keys()].sort((a, b) => b.length - a.length).map(escapeRe);
-  let re;
-  try { re = new RegExp(`(?<!\\S)@(${names.join("|")})(?![\\p{L}\\p{N}_])`, "giu"); }
-  catch { return content; }
-  return content.replace(re, (m, name) => {
-    const pk = byName.get(name.toLowerCase());
-    try { return pk ? `nostr:${nip19Lib.npubEncode(pk)}` : m; } catch { return m; }
-  });
+  const matched = new Set();
+  let out = content;
+  if (byName.size) {
+    const names = [...byName.keys()].sort((a, b) => b.length - a.length).map(escapeRe);
+    try {
+      const re = new RegExp(`(?<!\\S)@(${names.join("|")})(?![\\p{L}\\p{N}_])`, "giu");
+      out = content.replace(re, (m, name) => {
+        const pk = byName.get(name.toLowerCase());
+        if (!pk) return m;
+        matched.add(pk);
+        return `nostr:${nip19Lib.npubEncode(pk)}`;
+      });
+    } catch { out = content; }
+  }
+
+  // Leftover plain "@word"s (not npub/nprofile) ↔ leftover tagged pubkeys, in order
+  const leftoverPks = tagged.filter(k => !matched.has(k));
+  const words = [...out.matchAll(/(?<!\S)@([\p{L}\p{N}_][\p{L}\p{N}_.-]*)/gu)]
+    .map(m => m[0].replace(/[.-]+$/, "").toLowerCase())
+    .filter(w => !/^@(?:npub1|nprofile1)/.test(w));
+  let handles = null;
+  if (leftoverPks.length && words.length === leftoverPks.length) {
+    handles = new Map(words.map((w, i) => [w, leftoverPks[i]]));
+  }
+  return { content: out, handles };
 }

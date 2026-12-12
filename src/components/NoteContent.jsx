@@ -6,7 +6,7 @@ import PollPreview from "./PollPreview.jsx";
 import CalendarInlineCard from "./CalendarInlineCard.jsx";
 import ZapGoalProgressBlock from "./ZapGoalProgressBlock.jsx";
 import LightningCard from "./LightningCard.jsx";
-import { parseNoteMediaSegments, groupNoteMediaSegments, displayName, relativeTime, nip19, isHexPubkey, normPubkey, fmtSats, parseBolt11Msats, zapCommentFromKind9735, zapperPubkeyFromKind9735, firstLinkPreviewUrl, parseArticle, videoPosterUrl } from "../utils.js";
+import { parseNoteMediaSegments, groupNoteMediaSegments, displayName, relativeTime, nip19, isHexPubkey, normPubkey, fmtSats, parseBolt11Msats, zapCommentFromKind9735, zapperPubkeyFromKind9735, firstLinkPreviewUrl, parseArticle, videoPosterUrl, linkPlainMentions } from "../utils.js";
 import LinkPreviewCard from "./LinkPreviewCard.jsx";
 import NoteAudioAttachment from "./NoteAudioAttachment.jsx";
 import PodcastPreviewChip from "./PodcastPreviewChip.jsx";
@@ -485,9 +485,19 @@ export default function NoteContent({
   style = {},
   collapsible = false,
 }) {
+  // Plain-text "@Name" mentions of p-tagged people → nostr:npub URIs (see
+  // linkPlainMentions); `mentionHandles` covers ones whose name didn't match.
+  const mentionPubkeys = useMemo(
+    () => (tags || []).filter(t => t[0] === "p" && typeof t[1] === "string").map(t => t[1]),
+    [tags]
+  );
+  const { content: linkedContent, handles: mentionHandles } = useMemo(
+    () => linkPlainMentions(content || "", mentionPubkeys, profiles),
+    [content, mentionPubkeys, profiles]
+  );
   const segments = useMemo(
-    () => groupNoteMediaSegments(parseNoteMediaSegments(content || "")),
-    [content]
+    () => groupNoteMediaSegments(parseNoteMediaSegments(linkedContent)),
+    [linkedContent]
   );
   const normalizedSegments = useMemo(() => {
     const merged = [];
@@ -517,12 +527,6 @@ export default function NoteContent({
     }
     return map;
   }, [tags]);
-
-  // p-tagged pubkeys, for clients that write mentions as plain "@Name" text
-  const mentionPubkeys = useMemo(
-    () => (tags || []).filter(t => t[0] === "p" && typeof t[1] === "string").map(t => t[1]),
-    [tags]
-  );
 
   // Collect all media items in document order for bottom-mosaic layout
   const allMediaItems = useMemo(() => {
@@ -651,7 +655,7 @@ export default function NoteContent({
           onOpenProfile={onOpenProfile}
           onOpenHashtag={onOpenHashtag}
           customEmojis={customEmojis}
-          mentionPubkeys={mentionPubkeys}
+          mentionHandles={mentionHandles}
           className={isBigFont ? `${className} note-text-big` : className}
           style={style}
         />

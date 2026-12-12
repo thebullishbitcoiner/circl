@@ -99,6 +99,63 @@ function saveProfileToCache(event) {
   } catch {}
 }
 
+// ── Previous profile names ──────────────────────────────────────────────────
+// Some clients write mentions as plain "@Display Name" text, which breaks once
+// that person renames. Relays only keep the newest kind 0, but older copies
+// still turn up (lagging relays, our own cache), so every name a pubkey has
+// been seen with is remembered. Names are only persisted for pubkeys that
+// actually have more than one, to keep localStorage use tiny.
+const NAME_HISTORY_KEY = "circl_profile_names_v1";
+const MAX_NAME_HISTORY = 500;
+const MAX_NAMES_PER_PUBKEY = 6;
+const seenNames = new Map(); // pubkey → Set of names (this session + persisted)
+
+try {
+  const raw = JSON.parse(localStorage.getItem(NAME_HISTORY_KEY) || "{}");
+  for (const [pk, names] of Object.entries(raw)) if (Array.isArray(names)) seenNames.set(pk, new Set(names));
+} catch {}
+
+function profileNames(event) {
+  try {
+    const c = JSON.parse(event.content);
+    return [c.display_name, c.displayName, c.name]
+      .filter(n => typeof n === "string" && n.trim()).map(n => n.trim());
+  } catch { return []; }
+}
+
+let nameSaveTimer = null;
+function saveNameHistory() {
+  clearTimeout(nameSaveTimer);
+  nameSaveTimer = setTimeout(() => {
+    const out = {};
+    for (const [pk, names] of seenNames) if (names.size > 1) out[pk] = [...names].slice(-MAX_NAMES_PER_PUBKEY);
+    const keys = Object.keys(out);
+    for (const k of keys.slice(0, Math.max(0, keys.length - MAX_NAME_HISTORY))) delete out[k];
+    try { localStorage.setItem(NAME_HISTORY_KEY, JSON.stringify(out)); } catch {}
+  }, 2000);
+}
+
+function recordProfileNames(event) {
+  const names = profileNames(event);
+  if (!names.length) return;
+  let set = seenNames.get(event.pubkey);
+  if (!set) seenNames.set(event.pubkey, (set = new Set()));
+  const before = set.size;
+  for (const n of names) set.add(n);
+  if (set.size > before && set.size > 1) saveNameHistory();
+}
+
+/** Every name (display_name/name, current and previous) seen for a pubkey. */
+export function knownProfileNames(pubkey) {
+  return seenNames.get(pubkey) ? [...seenNames.get(pubkey)] : [];
+}
+
+const _add = eventStore.add.bind(eventStore);
+eventStore.add = (event, ...rest) => {
+  if (event?.kind === 0 && typeof event.pubkey === "string") recordProfileNames(event);
+  return _add(event, ...rest);
+};
+
 // Seed on module load (sync) then persist new profiles reactively
 loadProfileCache();
 eventStore.insert$.subscribe(event => {
