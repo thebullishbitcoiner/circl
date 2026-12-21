@@ -1078,25 +1078,10 @@ export default function App() {
               {(activeNav === "home" || activeNav === "profile") && !anyPanelOpen && (
                 <button
                   type="button"
+                  className="compose-fab"
+                  aria-label="New note"
                   onClick={() => setFloatingCompose(true)}
-                  style={{
-                    position: "absolute",
-                    bottom: isMobile ? "calc(var(--bottom-nav-h) + var(--audio-bar-h, 0px) + 16px)" : "20px",
-                    right: "18px",
-                    width: 52, height: 52,
-                    borderRadius: "50%",
-                    background: "var(--primary)",
-                    color: "white",
-                    border: "none",
-                    boxShadow: "0 4px 16px rgba(109,40,217,.45)",
-                    cursor: "pointer",
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    fontSize: 26, fontWeight: 300,
-                    zIndex: 150,
-                    transition: "transform .15s, box-shadow .15s",
-                  }}
-                  onMouseEnter={e => { e.currentTarget.style.transform = "scale(1.08)"; e.currentTarget.style.boxShadow = "0 6px 24px rgba(109,40,217,.55)"; }}
-                  onMouseLeave={e => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = "0 4px 16px rgba(109,40,217,.45)"; }}
+                  style={{ bottom: isMobile ? "calc(var(--bottom-nav-h) + var(--audio-bar-h, 0px) + 16px)" : "20px" }}
                 >+
                 </button>
               )}

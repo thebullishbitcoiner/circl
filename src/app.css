@@ -6,9 +6,13 @@
     --sage:#6366F1; --sage-soft:#E0E7FF;
     --text:#1E1B2E; --text-muted:#6B6580; --text-faint:#9B94B0;
     --border:#E0D8EF; --shadow:rgba(30,27,46,.08); --shadow-md:rgba(30,27,46,.14);
-    /* Includes the home-indicator inset (non-zero in an installed PWA on iPhone): the nav is
-       border-box with padding-bottom:env(safe-area-inset-bottom), so 56px stays for its icons. */
-    --bottom-nav-h: calc(56px + env(safe-area-inset-bottom, 0px));
+    /* Floating glass nav pill (mobile): 62px tall, lifted off the bottom edge by
+       --nav-float-gap (sits just above the iPhone home indicator in a PWA).
+       --bottom-nav-h is the total space it takes, which content and anything
+       floating above it (audio bar, toasts, compose button) clears. */
+    --nav-pill-h: 62px;
+    --nav-float-gap: max(10px, calc(env(safe-area-inset-bottom, 0px) - 10px));
+    --bottom-nav-h: calc(var(--nav-pill-h) + var(--nav-float-gap) + 8px);
     --font-base: 14px;
     --lightning-accent: #f59e0b;
   }
@@ -1609,3 +1613,128 @@
   .pin-card-body{flex:1;min-width:0;padding:12px;overflow:hidden;}
   .pin-card-time{font-size:11px;line-height:1;color:var(--text-faint);margin-bottom:4px;}
   .pin-card-content{font-size:13px;color:var(--text-muted);line-height:1.5;word-break:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;}
+
+  /* ═════════════════════════════════════════════════════════════════════════
+     Liquid Glass — translucent, blurred "chrome" (nav, bars, sheets, menus,
+     modals, toasts, compose button) floating over the content, with a bright
+     top edge and soft sheen. Posts/cards stay solid for readability.
+     Thin glass: bars, nav, menus. Thick glass: sheets and modals (text-heavy).
+     ═════════════════════════════════════════════════════════════════════════ */
+  :root{
+    --glass-blur: blur(24px) saturate(185%);
+    --glass-tint: rgba(255,255,255,.7);
+    --glass-tint-thick: rgba(249,247,255,.84);
+    --glass-sheen: linear-gradient(180deg, rgba(255,255,255,.55) 0%, rgba(255,255,255,0) 42%);
+    --glass-edge: rgba(255,255,255,.85);           /* specular top edge */
+    --glass-rim: rgba(255,255,255,.45);            /* inner rim all round */
+    --glass-stroke: rgba(30,27,46,.09);            /* outer hairline */
+    --glass-shadow: 0 12px 32px rgba(30,27,46,.14), 0 2px 8px rgba(30,27,46,.06);
+    --glass-fill: rgba(255,255,255,.5);            /* controls sitting on glass */
+  }
+  .dark{
+    --glass-tint: rgba(34,30,50,.5);
+    --glass-tint-thick: rgba(24,21,34,.82);
+    --glass-sheen: linear-gradient(180deg, rgba(255,255,255,.09) 0%, rgba(255,255,255,0) 42%);
+    --glass-edge: rgba(255,255,255,.22);
+    --glass-rim: rgba(255,255,255,.07);
+    --glass-stroke: rgba(0,0,0,.35);
+    --glass-shadow: 0 12px 32px rgba(0,0,0,.5), 0 2px 8px rgba(0,0,0,.3);
+    --glass-fill: rgba(255,255,255,.07);
+  }
+
+  /* Floating glass: nav pill, menus, popovers, toasts */
+  .bottom-nav, .dark .bottom-nav,
+  .note-card-menu, .ep-popover, .audio-player-bar, .toast{
+    background: var(--glass-sheen), var(--glass-tint);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-stroke);
+    box-shadow: inset 0 1px 0 var(--glass-edge), inset 0 0 0 1px var(--glass-rim), var(--glass-shadow);
+  }
+
+  /* Thick glass: sheets and modals */
+  .action-sheet, .compose-sheet, .emoji-picker, .emoji-reaction-sheet, .zap-leaderboard-sheet,
+  .zap-modal, .publish-status-modal, .feed-filter-modal, .note-json-modal{
+    background: var(--glass-sheen), var(--glass-tint-thick);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-stroke);
+    box-shadow: inset 0 1px 0 var(--glass-edge), inset 0 0 0 1px var(--glass-rim), var(--glass-shadow);
+  }
+  .action-sheet, .compose-sheet, .emoji-picker, .emoji-reaction-sheet, .zap-leaderboard-sheet{
+    border-radius: 28px 28px 0 0; border-bottom: none;
+  }
+  .zap-modal, .publish-status-modal, .feed-filter-modal, .note-json-modal{ border-radius: 24px; }
+  .note-card-menu{ border-radius: 16px; }
+  .ep-popover{ border-radius: 20px; }
+  /* Lighter dim behind sheets so the glass reads as glass, not grey */
+  .overlay, .overlay-backdrop{ background: rgba(10,8,18,.3); }
+  /* Controls that sat on solid surfaces become translucent fills on glass */
+  .action-sheet-btn-icon, .action-sheet-cancel{ background: var(--glass-fill); }
+  .action-sheet-handle{ background: var(--text-faint); opacity: .35; }
+
+  /* Bars the content scrolls under: glass without the floating shadow */
+  .feed-header, .dark .feed-header,
+  .panel-bar, .dark .panel-bar,
+  .reader-bar, .dark .reader-bar{
+    background: var(--glass-sheen), var(--glass-tint);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    border-bottom: 1px solid var(--glass-stroke);
+    box-shadow: inset 0 -1px 0 var(--glass-rim);
+  }
+
+  /* Bottom nav → floating capsule */
+  .bottom-nav{
+    left: 12px; right: 12px;
+    bottom: var(--nav-float-gap);
+    height: var(--nav-pill-h);
+    padding: 0 6px;
+    border-radius: calc(var(--nav-pill-h) / 2);
+  }
+  .bottom-nav-item.active, .bottom-settings-btn.active{ position: relative; }
+  .bottom-nav-item.active::before, .bottom-settings-btn.active::before{
+    /* soft glass "lens" behind the active tab */
+    content: ""; position: absolute; inset: 9px 2px; border-radius: 999px;
+    background: var(--glass-fill);
+    box-shadow: inset 0 1px 0 var(--glass-edge), inset 0 0 0 1px var(--glass-rim);
+    z-index: -1;
+  }
+  .bottom-nav-inner{ position: relative; z-index: 0; }
+  /* Icons stay legible over busy content showing through the glass */
+  .bottom-nav-item, .bottom-settings-btn{ color: var(--text-muted); }
+  .bottom-nav-item.active, .bottom-settings-btn.active{ color: var(--primary); }
+
+  /* Audio player floats above the pill as its own glass card (mobile) */
+  .audio-player-bar{ left: 12px; right: 12px; bottom: calc(var(--bottom-nav-h) - 2px); border-radius: 22px; }
+
+  /* Toast: glass pill with regular text colour */
+  .toast{ color: var(--text); }
+
+  /* Compose button: tinted glass */
+  .compose-fab{
+    position: absolute; right: 18px; z-index: 150;
+    width: 54px; height: 54px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 27px; font-weight: 300; line-height: 1; color: #fff; cursor: pointer;
+    background:
+      linear-gradient(180deg, rgba(255,255,255,.35) 0%, rgba(255,255,255,0) 50%),
+      color-mix(in srgb, var(--primary) 82%, transparent);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    border: 1px solid rgba(255,255,255,.25);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.6), 0 8px 24px color-mix(in srgb, var(--primary) 45%, transparent);
+    transition: transform .15s, box-shadow .15s;
+  }
+  .compose-fab:hover{ transform: scale(1.06); }
+  .compose-fab:active{ transform: scale(.96); }
+
+  /* No backdrop blur (old browsers) or the user asked for less transparency: go solid */
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+    :root{ --glass-tint: rgba(249,247,255,.97); --glass-tint-thick: var(--bg); }
+    .dark{ --glass-tint: rgba(26,22,37,.97); --glass-tint-thick: var(--bg); }
+  }
+  @media (prefers-reduced-transparency: reduce){
+    :root{ --glass-tint: rgba(249,247,255,.97); --glass-tint-thick: var(--bg); }
+    .dark{ --glass-tint: rgba(26,22,37,.97); --glass-tint-thick: var(--bg); }
+  }
