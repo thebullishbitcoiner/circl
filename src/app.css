@@ -1622,8 +1622,8 @@
      ═════════════════════════════════════════════════════════════════════════ */
   :root{
     --glass-blur: blur(24px) saturate(185%);
-    --glass-tint: rgba(255,255,255,.7);
-    --glass-tint-thick: rgba(249,247,255,.84);
+    --glass-tint: rgba(255,255,255,.55);
+    --glass-tint-thick: rgba(249,247,255,.72);
     --glass-sheen: linear-gradient(180deg, rgba(255,255,255,.55) 0%, rgba(255,255,255,0) 42%);
     --glass-edge: rgba(255,255,255,.85);           /* specular top edge */
     --glass-rim: rgba(255,255,255,.45);            /* inner rim all round */
@@ -1632,8 +1632,8 @@
     --glass-fill: rgba(255,255,255,.5);            /* controls sitting on glass */
   }
   .dark{
-    --glass-tint: rgba(34,30,50,.5);
-    --glass-tint-thick: rgba(24,21,34,.82);
+    --glass-tint: rgba(34,30,50,.38);
+    --glass-tint-thick: rgba(24,21,34,.7);
     --glass-sheen: linear-gradient(180deg, rgba(255,255,255,.09) 0%, rgba(255,255,255,0) 42%);
     --glass-edge: rgba(255,255,255,.22);
     --glass-rim: rgba(255,255,255,.07);
@@ -1673,15 +1673,18 @@
   .action-sheet-btn-icon, .action-sheet-cancel{ background: var(--glass-fill); }
   .action-sheet-handle{ background: var(--text-faint); opacity: .35; }
 
-  /* Bars the content scrolls under: glass without the floating shadow */
+  /* Bars the content scrolls under. Tinted with the page background itself
+     (no sheen or rim) so at rest they match the status-bar area above them
+     exactly and the top of the screen reads as one surface; content scrolling
+     underneath still frosts through. */
   .feed-header, .dark .feed-header,
   .panel-bar, .dark .panel-bar,
   .reader-bar, .dark .reader-bar{
-    background: var(--glass-sheen), var(--glass-tint);
+    background: color-mix(in srgb, var(--bg) 72%, transparent);
     -webkit-backdrop-filter: var(--glass-blur);
     backdrop-filter: var(--glass-blur);
-    border-bottom: 1px solid var(--glass-stroke);
-    box-shadow: inset 0 -1px 0 var(--glass-rim);
+    border-bottom: 1px solid var(--border);
+    box-shadow: none;
   }
 
   /* Bottom nav → floating capsule */
