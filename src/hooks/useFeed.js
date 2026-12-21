@@ -50,19 +50,43 @@ export default function useFeed({ follows, feedKinds, setLocalReaction, addLocal
   const eventsRef = useRef(events);
   useEffect(() => { eventsRef.current = events; }, [events]);
 
+  // Pull-to-refresh / resume: bumping refreshTick re-opens every subscription
+  // (which also reconnects relays the OS dropped while the PWA was suspended)
+  // without clearing what's already on screen. refresh() resolves once the
+  // new subscription delivers its first event, or after a timeout.
+  const [refreshTick, setRefreshTick] = useState(0);
+  const refreshWaiters = useRef([]);
+  const feedKeyRef = useRef(null);
+  const settleRefresh = useCallback(() => {
+    const waiters = refreshWaiters.current;
+    refreshWaiters.current = [];
+    for (const w of waiters) w();
+  }, []);
+  const refresh = useCallback(() => new Promise(resolve => {
+    refreshWaiters.current.push(resolve);
+    setRefreshTick(t => t + 1);
+  }), []);
+
   useEffect(() => {
     const authors = (follows || []).filter(isHexPubkey);
+    const feedKey = `${authors.join(",")}|${subKindsKey}`;
+    const soft = feedKeyRef.current === feedKey;
+    feedKeyRef.current = feedKey;
     if (!authors.length) {
       // Genuinely nothing to fetch for (e.g. a brand new account that follows
       // no one yet) — resolve loading instead of leaving it stuck forever.
       setLoading(false);
       setEvents([]);
+      settleRefresh();
       return;
     }
-    setLoading(true);
-    setEvents([]);
-    setDeletionMap(new Map());
-    seen.current = new Set();
+    if (!soft) {
+      setLoading(true);
+      setEvents([]);
+      setDeletionMap(new Map());
+      seen.current = new Set();
+    }
+    const refreshTimer = setTimeout(settleRefresh, 6000);
 
     const since = Math.floor(Date.now() / 1000) - 60 * 60 * 48;
 
@@ -85,6 +109,7 @@ export default function useFeed({ follows, feedKinds, setLocalReaction, addLocal
       next: raw => {
         if (!MAIN_FEED_KINDS.includes(raw.kind)) return;
         eventStore.add(raw);
+        settleRefresh();
         if (seen.current.has(raw.id)) return;
         seen.current.add(raw.id);
         setEvents(prev => sortFeedEventsChronological([raw, ...prev]));
@@ -242,6 +267,7 @@ export default function useFeed({ follows, feedKinds, setLocalReaction, addLocal
     const backfillInterval = setInterval(backfillTick, STATS_BACKFILL_INTERVAL_MS);
 
     return () => {
+      clearTimeout(refreshTimer);
       clearTimeout(eoseTimer);
       clearTimeout(firstBackfill);
       clearInterval(backfillInterval);
@@ -251,7 +277,7 @@ export default function useFeed({ follows, feedKinds, setLocalReaction, addLocal
       metaSub.unsubscribe();
       deleteSub.unsubscribe();
     };
-  }, [(follows || []).filter(isHexPubkey).join(","), subKindsKey]);
+  }, [(follows || []).filter(isHexPubkey).join(","), subKindsKey, refreshTick]);
 
   const prependEvent = useCallback(e => {
     if (!e || !MAIN_FEED_KINDS.includes(e.kind) || seen.current.has(e.id)) return;
@@ -271,5 +297,5 @@ export default function useFeed({ follows, feedKinds, setLocalReaction, addLocal
     return false;
   }, [deletionMap]);
 
-  return { events, loading, prependEvent, isDeleted };
+  return { events, loading, prependEvent, isDeleted, refresh };
 }

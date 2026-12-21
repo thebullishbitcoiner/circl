@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from "react";
 import {
   displayName,
   relativeTime,
@@ -74,6 +74,8 @@ import ParticipantsCard from "./components/ParticipantsCard.jsx";
 import CirclePage from "./components/CirclePage.jsx";
 import ThreadView from "./components/ThreadView.jsx";
 import NotificationsFeed from "./components/NotificationsFeed.jsx";
+import PullToRefresh from "./components/PullToRefresh.jsx";
+import { TabSwipe } from "./hooks/useTabSwipe.js";
 import WalletPage from "./components/WalletPage.jsx";
 import TxDetailPage from "./components/TxDetailPage.jsx";
 import SearchPage from "./components/SearchPage.jsx";
@@ -220,7 +222,7 @@ export default function App() {
     });
   }, []);
 
-  const { events, loading: el, prependEvent, isDeleted } = useFeed({
+  const { events, loading: el, prependEvent, isDeleted, refresh: refreshFeed } = useFeed({
     follows,
     feedKinds: feedFilterSettings.feedKinds,
     setLocalReaction,
@@ -228,7 +230,7 @@ export default function App() {
     addLocalRepost,
     addLocalReply,
   });
-  const { items: notifItems, loading: notifLoading } = useNotifications({ pubkey });
+  const { items: notifItems, loading: notifLoading, refresh: refreshNotifs } = useNotifications({ pubkey });
   const { items: newFollowerEvents } = useNewFollowers({ pubkey });
   const notificationEvents = useMemo(
     () => [...notifItems, ...newFollowerEvents].sort((a, b) => b.created_at - a.created_at),
@@ -496,11 +498,31 @@ export default function App() {
   const [feedFilterOpen, setFeedFilterOpen] = useState(false);
   const [visibleCount, setVisibleCount] = useState(20);
   const feedScrollRef = useRef(null);
+  const feedMainRef = useRef(null);
+  const searchWrapRef = useRef(null);
+
+  // While the home feed is scrolled down, notes newer than the top one on
+  // screen are held back (so the list doesn't jump under your thumb) and
+  // announced by a "new notes" pill instead. Back at the top, they flow in.
+  const [feedHoldAt, setFeedHoldAt] = useState(null);
+  // Search stays mounted after the first visit so its query, results and
+  // scroll survive tab switches.
+  const [searchMounted, setSearchMounted] = useState(false);
+  const feedHoldRef = useRef({ nav: null, top: 0, holdAt: null });
 
   const handleFeedScroll = useCallback(e => {
     const el = e.currentTarget;
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 200) {
       setVisibleCount(n => n + 15);
+    }
+    const h = feedHoldRef.current;
+    if (h.nav !== "home") return;
+    if (el.scrollTop > 80 && h.holdAt == null && h.top) {
+      h.holdAt = h.top;
+      setFeedHoldAt(h.top);
+    } else if (el.scrollTop < 8 && h.holdAt != null) {
+      h.holdAt = null;
+      setFeedHoldAt(null);
     }
   }, []);
 
@@ -690,13 +712,30 @@ export default function App() {
 
   const hasUnread = (visibleNotifications[0]?.created_at ?? 0) > lastNotifSeenAt;
 
+  // Each tab keeps its own scroll position (and how far it had paged in).
+  const tabScrollRef = useRef({});
+  const pendingRestoreRef = useRef(null);
+  const tabScroller = nav => (nav === "search"
+    ? searchWrapRef.current?.querySelector(".search-shell")
+    : feedScrollRef.current);
+
   const navigate = nav => {
-    if (nav === activeNav && !settingsOpen && navStack.length === 0) {
+    const sameTab = nav === activeNav && !settingsOpen && navStack.length === 0;
+    if (sameTab) {
       feedScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      tabScroller("search")?.scrollTo({ top: 0, behavior: "smooth" });
     }
+    if (nav !== activeNav) {
+      if (activeNav) {
+        tabScrollRef.current[activeNav] = { top: tabScroller(activeNav)?.scrollTop ?? 0, count: visibleCount };
+      }
+      const saved = tabScrollRef.current[nav];
+      pendingRestoreRef.current = { nav, top: saved?.top ?? 0 };
+      setVisibleCount(saved?.count ?? 20);
+    }
+    if (nav === "search") setSearchMounted(true);
     setActiveNav(nav);
     setOpenStreamEvent(null);
-    setVisibleCount(20);
     setSettingsOpen(false);
     clearNav();
     if (nav === "profile") { refreshFollows(); pushNav({ type: "profile", payload: pubkey, isTabRoot: true }); }
@@ -713,11 +752,97 @@ export default function App() {
     if (nav === "zaps" && activeNav !== "zaps") refreshWallet();
   };
 
+  // Pull-to-refresh on the main tabs. Feed and notifications re-open their
+  // relay subscriptions in place; bookmarks refetch the list.
+  const handlePullRefresh = () => {
+    if (activeNav === "home") return refreshFeed();
+    if (activeNav === "notifications") return refreshNotifs();
+    if (activeNav === "bookmarks") {
+      setBookmarkRefreshKey(k => k + 1);
+      return new Promise(r => setTimeout(r, 900));
+    }
+    if (activeNav === "zaps") return refreshWallet();
+  };
+
+  // iOS suspends a backgrounded PWA and drops its relay sockets, so the feed
+  // goes stale silently. After a real absence, refresh quietly on return.
+  const resumeRefreshRef = useRef(null);
+  resumeRefreshRef.current = () => { refreshFeed(); refreshNotifs(); };
+  useEffect(() => {
+    let hiddenAt = 0;
+    const onVis = () => {
+      if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+      if (hiddenAt && Date.now() - hiddenAt > 60_000) resumeRefreshRef.current?.();
+      hiddenAt = 0;
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+
+  useLayoutEffect(() => {
+    const p = pendingRestoreRef.current;
+    if (!p || p.nav !== activeNav) return;
+    pendingRestoreRef.current = null;
+    const el = tabScroller(activeNav);
+    if (el) el.scrollTop = p.top;
+  }, [activeNav]);
+
+  // Tab order for swiping = bottom-nav order (profile opens as a panel, so
+  // it's left out).
+  const SWIPE_TABS = ["home", "notifications", "zaps", "search", "bookmarks"];
+  const swipeIndex = SWIPE_TABS.indexOf(activeNav);
+  const swipeDirRef = useRef(0);
+  const handleTabSwipe = dir => {
+    const next = SWIPE_TABS[swipeIndex + dir];
+    if (!next) return;
+    swipeDirRef.current = dir;
+    navigate(next);
+  };
+  useLayoutEffect(() => {
+    const dir = swipeDirRef.current;
+    if (!dir) return;
+    swipeDirRef.current = 0;
+    const el = tabScroller(activeNav);
+    el?.animate?.(
+      [{ transform: `translateX(${dir * 36}px)`, opacity: 0.4 }, { transform: "translateX(0)", opacity: 1 }],
+      { duration: 220, easing: "cubic-bezier(.2,.8,.3,1)" }
+    );
+  }, [activeNav]);
+
   const displayEvs = collapseEventRevisions(
     (activeNav === "bookmarks" ? bookmarkFeedEvents : events).filter(e => !isDeleted(e)),
     [31922, 31923]
   );
   const isLoading = fl || el;
+  const homeFiltered = activeNav === "home" ? displayEvs.filter(ev =>
+      // Home-feed kind filter (FeedFilterModal). Stat-only
+      // kinds (1 replies, 1111) are fetched regardless but
+      // excluded here when their group is off.
+      feedKindSet.has(ev.kind) && (
+        ev.kind === 30023 ||
+        ev.kind === 6 ||
+        ev.kind === 9802 ||
+        ev.kind === 31922 ||
+        ev.kind === 31923 ||
+        ev.kind === 9041 ||
+        // Kind 1111 (NIP-22 comment) is only fetched so replyCount()
+        // can see it — it's never a root post, even when it lacks a
+        // lowercase "e" tag (e.g. a top-level comment on an article,
+        // which points at its parent via an "a" tag instead).
+        (ev.kind !== 1111 && !ev.tags.some(t => t[0] === "e" && t[3] !== "mention"))
+      )
+    ) : [];
+  const homeShown = feedHoldAt == null
+    ? homeFiltered
+    : homeFiltered.filter(ev => ev.created_at <= feedHoldAt || ev.pubkey === pubkey);
+  const homeHeld = feedHoldAt == null ? [] : homeFiltered.filter(ev => ev.created_at > feedHoldAt && ev.pubkey !== pubkey);
+  feedHoldRef.current.nav = activeNav;
+  feedHoldRef.current.top = homeShown[0]?.created_at ?? 0;
+  const showNewNotes = () => {
+    feedHoldRef.current.holdAt = null;
+    setFeedHoldAt(null);
+    feedScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  };
   const anyPanelOpen = settingsOpen || !!openStreamEvent || navStack.length > 0;
   const myProfile = profiles[pubkey];
   const myDisplayName = displayName(pubkey, profiles);
@@ -869,7 +994,7 @@ export default function App() {
         <div className="view-container">
 
           <div className="feed-view">
-            <div className="feed-main">
+            <div className="feed-main" ref={feedMainRef}>
               <div className="feed-header">
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <div className="feed-title">
@@ -900,6 +1025,31 @@ export default function App() {
                   </button>
                 )}
               </div>
+              <PullToRefresh
+                scrollRef={feedScrollRef}
+                onRefresh={handlePullRefresh}
+                disabled={activeNav === "search" || activeNav === "profile"}
+              />
+              <TabSwipe
+                targetRef={feedMainRef}
+                enabled={isMobile && swipeIndex !== -1 && !anyPanelOpen && !floatingCompose && !panelModal}
+                getContent={() => tabScroller(activeNav)}
+                canGo={dir => !!SWIPE_TABS[swipeIndex + dir]}
+                onSwipe={handleTabSwipe}
+              />
+              {activeNav === "home" && homeHeld.length > 0 && (
+                <div className="new-notes-anchor">
+                  <button type="button" className="new-notes-pill" onClick={showNewNotes}>
+                    <span className="new-notes-avatars">
+                      {[...new Set(homeHeld.map(e => e.pubkey))].slice(0, 3).map(pk => (
+                        <Avatar key={pk} pk={pk} profiles={profiles} size={22} />
+                      ))}
+                    </span>
+                    <span>{homeHeld.length} new {homeHeld.length === 1 ? "note" : "notes"}</span>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+                  </button>
+                </div>
+              )}
               <div className="feed-scroll" ref={feedScrollRef} onScroll={handleFeedScroll}
                 style={activeNav === "search" ? { display: "none" } : undefined}>
                 {(activeNav === "home" || activeNav === "bookmarks") && (
@@ -914,26 +1064,7 @@ export default function App() {
                         </div>
                       )
                       : (() => {
-                        const filtered = activeNav === "bookmarks"
-                          ? displayEvs
-                          : displayEvs.filter(ev =>
-                              // Home-feed kind filter (FeedFilterModal). Stat-only
-                              // kinds (1 replies, 1111) are fetched regardless but
-                              // excluded here when their group is off.
-                              feedKindSet.has(ev.kind) && (
-                                ev.kind === 30023 ||
-                                ev.kind === 6 ||
-                                ev.kind === 9802 ||
-                                ev.kind === 31922 ||
-                                ev.kind === 31923 ||
-                                ev.kind === 9041 ||
-                                // Kind 1111 (NIP-22 comment) is only fetched so replyCount()
-                                // can see it — it's never a root post, even when it lacks a
-                                // lowercase "e" tag (e.g. a top-level comment on an article,
-                                // which points at its parent via an "a" tag instead).
-                                (ev.kind !== 1111 && !ev.tags.some(t => t[0] === "e" && t[3] !== "mention"))
-                              )
-                            );
+                        const filtered = activeNav === "bookmarks" ? displayEvs : homeShown;
                         const visible = filtered.slice(0, visibleCount);
                         return (
                           <>
@@ -1060,8 +1191,8 @@ export default function App() {
                   />
                 )}
               </div>
-              {activeNav === "search" && (
-                <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+              {(activeNav === "search" || searchMounted) && (
+                <div ref={searchWrapRef} style={{ flex: 1, overflow: "hidden", display: activeNav === "search" ? "flex" : "none", flexDirection: "column" }}>
                   <SearchPage
                     pubkey={pubkey}
                     follows={follows}

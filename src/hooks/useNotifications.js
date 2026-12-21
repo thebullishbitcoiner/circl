@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { isHexPubkey, normPubkey, parseBolt11Msats, isQuoteRepost, fmtSats, parseArticle } from "../utils.js";
 import { pool, eventStore, eventLoader } from "../nostr.js";
 import { DEFAULT_RELAYS, UNFOLLOW_KIND } from "../constants.js";
@@ -89,18 +89,40 @@ export default function useNotifications({ pubkey }) {
   const pk = normPubkey(pubkey);
   const { inboxes } = useMailboxes(isHexPubkey(pk) ? pk : null);
 
+  // See useFeed: refresh() re-opens the subscription in place (no clearing)
+  // and resolves on the first event back or after a timeout.
+  const [refreshTick, setRefreshTick] = useState(0);
+  const refreshWaiters = useRef([]);
+  const subKeyRef = useRef(null);
+  const settleRefresh = useCallback(() => {
+    const waiters = refreshWaiters.current;
+    refreshWaiters.current = [];
+    for (const w of waiters) w();
+  }, []);
+  const refresh = useCallback(() => new Promise(resolve => {
+    refreshWaiters.current.push(resolve);
+    setRefreshTick(t => t + 1);
+  }), []);
+
   useEffect(() => {
     if (!isHexPubkey(pk)) {
       setItems([]);
       setLoading(false);
+      settleRefresh();
       return;
     }
 
-    setItems([]);
-    seen.current = new Set();
-    targetAuthorCache.current = new Map();
+    const subKey = `${pk}|${inboxes.join(",")}`;
+    const soft = subKeyRef.current === subKey;
+    subKeyRef.current = subKey;
+    if (!soft) {
+      setItems([]);
+      seen.current = new Set();
+      targetAuthorCache.current = new Map();
+      setLoading(true);
+    }
     cancelled.current = false;
-    setLoading(true);
+    const refreshTimer = setTimeout(settleRefresh, 6000);
 
     // Use own read (inbox) relays if known, fall back to connected pool relays
     const relayUrls = inboxes.length > 0 ? inboxes
@@ -110,6 +132,7 @@ export default function useNotifications({ pubkey }) {
     const sub = pool.subscription(relayUrls, [{ kinds: NOTIF_KINDS, "#p": [pk], limit: 500, since }]).subscribe({
       next: raw => {
         eventStore.add(raw);
+        settleRefresh();
         if (normPubkey(raw.pubkey) === pk) return;
         if (seen.current.has(raw.id)) return;
         seen.current.add(raw.id);
@@ -140,10 +163,11 @@ export default function useNotifications({ pubkey }) {
 
     return () => {
       cancelled.current = true;
+      clearTimeout(refreshTimer);
       clearTimeout(eoseTimer);
       sub.unsubscribe();
     };
-  }, [pk, inboxes.join(",")]);
+  }, [pk, inboxes.join(","), refreshTick]);
 
-  return { items, loading };
+  return { items, loading, refresh };
 }

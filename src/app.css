@@ -1741,3 +1741,39 @@
     :root{ --glass-tint: rgba(249,247,255,.97); --glass-tint-thick: var(--bg); }
     .dark{ --glass-tint: rgba(26,22,37,.97); --glass-tint-thick: var(--bg); }
   }
+
+  /* ── Pull to refresh ─────────────────────────────────────────────── */
+  .feed-header{position:relative;z-index:3;}
+  .feed-scroll{overscroll-behavior-y:contain;}
+  .ptr-anchor{position:relative;height:0;z-index:2;pointer-events:none;}
+  .ptr-indicator{
+    position:absolute;left:50%;top:0;width:38px;height:38px;border-radius:50%;
+    display:flex;align-items:center;justify-content:center;
+    transform:translate(-50%,-48px);opacity:0;will-change:transform,opacity;
+    color:var(--text-muted);
+    background:var(--glass-tint-thick, var(--surface));
+    -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
+    border:1px solid var(--glass-stroke, var(--border));
+    box-shadow:var(--glass-shadow, 0 4px 14px rgba(0,0,0,.12));
+  }
+  .ptr-indicator.armed,.ptr-indicator.refreshing{color:var(--primary);}
+  .ptr-arrow{display:block;}
+  .ptr-spinner{width:18px;height:18px;border-radius:50%;border:2px solid var(--border);border-top-color:var(--primary);animation:spin .7s linear infinite;}
+
+  /* ── "New notes" pill (home feed, while scrolled down) ───────────── */
+  .new-notes-anchor{position:relative;height:0;z-index:4;display:flex;justify-content:center;pointer-events:none;}
+  .new-notes-pill{
+    pointer-events:auto;position:absolute;top:10px;display:flex;align-items:center;gap:8px;
+    padding:5px 14px 5px 6px;border-radius:999px;cursor:pointer;
+    font:500 13px 'DM Sans',sans-serif;color:var(--primary);
+    background:var(--glass-tint-thick, var(--surface));
+    -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
+    border:1px solid var(--glass-stroke, var(--border));
+    box-shadow:var(--glass-shadow, 0 4px 14px rgba(0,0,0,.12));
+    animation:newNotesIn .28s cubic-bezier(.2,.9,.3,1.2) both;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .new-notes-avatars{display:flex;}
+  .new-notes-avatars > *{margin-left:-6px;border-radius:50%;box-shadow:0 0 0 2px var(--bg);}
+  .new-notes-avatars > *:first-child{margin-left:0;}
+  @keyframes newNotesIn{from{opacity:0;transform:translateY(-10px) scale(.94);}to{opacity:1;transform:none;}}
