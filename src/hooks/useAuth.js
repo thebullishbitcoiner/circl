@@ -6,6 +6,9 @@ import { isReplaceable, getReplaceableIdentifier } from "applesauce-core/helpers
 import useMailboxes from "./useMailboxes.js";
 import useBlockedRelays from "./useBlockedRelays.js";
 import usePrivateRelays from "./usePrivateRelays.js";
+import {
+  restoreRemoteSigner, loginWithBunkerUri, startNostrConnect, logoutRemoteSigner, isRemoteSignerActive,
+} from "../utils/remoteSigner.js";
 
 function withTimeout(promise, ms, message) {
   let timer;
@@ -20,8 +23,19 @@ export default function useAuth() {
   const [status, setStatus] = useState("idle");
   const [error, setError] = useState(null);
 
-  // Restore session
+  const enterSession = useCallback(pk => {
+    for (const url of DEFAULT_RELAYS) pool.relay(url);
+    setPubkey(pk);
+    setActivePubkey(pk);
+    setStatus("ready");
+    sessionStorage.setItem("circl_pk", pk);
+  }, []);
+
+  // Restore session: a saved remote-signer (NIP-46) pairing wins, since it
+  // also has to reinstall window.nostr; otherwise the extension session.
   useEffect(() => {
+    const remotePk = normPubkey(restoreRemoteSigner() || "");
+    if (isHexPubkey(remotePk)) { enterSession(remotePk); return; }
     const saved = sessionStorage.getItem("circl_pk");
     if (!saved) return;
     const pk = normPubkey(saved);
@@ -55,6 +69,37 @@ export default function useAuth() {
     }
   }, []);
 
+  // NIP-46: paste a bunker:// link
+  const loginWithBunker = useCallback(async uri => {
+    setStatus("checking");
+    setError(null);
+    try {
+      const pk = normPubkey(await loginWithBunkerUri(uri));
+      if (!isHexPubkey(pk)) throw new Error("The remote signer returned an invalid public key.");
+      enterSession(pk);
+    } catch (e) {
+      setError(e?.message || "Couldn't connect to the remote signer.");
+      setStatus("idle");
+    }
+  }, [enterSession]);
+
+  // NIP-46: show a nostrconnect:// QR/link for a signer app. Returns
+  // { uri, cancel }; the session starts by itself once the signer connects.
+  const beginNostrConnect = useCallback(() => {
+    setError(null);
+    const session = startNostrConnect();
+    session.done
+      .then(pk => {
+        const k = normPubkey(pk);
+        if (isHexPubkey(k)) enterSession(k);
+      })
+      .catch(e => {
+        if (e?.message === "Aborted" || e?.message === "Closed") return;
+        setError(e?.message || "Couldn't connect to the remote signer.");
+      });
+    return { uri: session.uri, cancel: session.cancel };
+  }, [enterSession]);
+
   const logout = useCallback(() => {
     for (const url of [...pool.relays.keys()]) {
       try { pool.remove(url); } catch {}
@@ -64,6 +109,7 @@ export default function useAuth() {
     setActivePubkey(null);
     setStatus("idle");
     sessionStorage.removeItem("circl_pk");
+    logoutRemoteSigner();
   }, [pubkey]);
 
   // Keep the pool's blocked-relay set in sync (NIP-51 kind 10006)
@@ -151,10 +197,12 @@ export default function useAuth() {
         unsigned.created_at = existing.created_at + 1;
       }
     }
+    // Remote signers may wait on the user approving on another device
+    const remote = isRemoteSignerActive();
     const signed = await withTimeout(
       window.nostr.signEvent(unsigned),
-      10000,
-      "Extension did not sign in time."
+      remote ? 60000 : 10000,
+      remote ? "Your remote signer did not sign in time." : "Extension did not sign in time."
     );
     // Add to the local store immediately so reactive readers (e.g. useProfiles)
     // reflect the change right away instead of waiting on a relay round-trip.
@@ -180,5 +228,5 @@ export default function useAuth() {
     return signed;
   }, [pubkey, outboxes]);
 
-  return { pubkey, status, error, login, logout, signAndPublish, privateRelayUrls };
+  return { pubkey, status, error, login, loginWithBunker, beginNostrConnect, logout, signAndPublish, privateRelayUrls };
 }

@@ -53,6 +53,21 @@
   .login-cta-btn:disabled{opacity:.6;cursor:wait;transform:none;}
   .login-error{color:#E05C8A;font-size:12px;margin-bottom:10px;}
   .login-note{font-size:12px;color:var(--text-faint);line-height:1.6;}
+  .login-remote-toggle{background:none;border:none;color:var(--primary);font-size:13px;font-weight:600;cursor:pointer;padding:6px 8px;margin:0 0 10px;font-family:inherit;}
+  .login-remote{width:100%;max-width:340px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:12px;margin-bottom:16px;text-align:center;}
+  .login-remote-tabs{display:flex;gap:4px;background:var(--bg);border-radius:10px;padding:3px;margin-bottom:12px;}
+  .login-remote-tabs button{flex:1;border:none;background:none;border-radius:8px;padding:7px 0;font-size:13px;font-weight:600;color:var(--text-muted);cursor:pointer;font-family:inherit;}
+  .login-remote-tabs button.is-active{background:var(--surface);color:var(--text);box-shadow:0 1px 3px var(--shadow);}
+  .login-remote-body{display:flex;flex-direction:column;align-items:center;gap:10px;}
+  .login-remote-qr{background:#fff;padding:10px;border-radius:12px;line-height:0;}
+  .login-remote-hint{font-size:12px;color:var(--text-muted);line-height:1.5;}
+  .login-remote-actions{display:flex;gap:8px;width:100%;}
+  .login-remote-btn{flex:1;display:inline-flex;align-items:center;justify-content:center;padding:9px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);font-size:13px;font-weight:600;text-decoration:none;cursor:pointer;font-family:inherit;}
+  .login-remote-btn:disabled{opacity:.5;cursor:default;}
+  .login-remote-btn-primary{width:100%;flex:none;background:var(--primary);border-color:var(--primary);color:#fff;}
+  .login-remote-input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);font-size:16px;font-family:inherit;}
+  .login-remote-input:focus{outline:none;border-color:var(--primary);}
+  .login-remote-waiting{font-size:12px;color:var(--text-faint);}
   .login-note a{color:var(--primary);text-decoration:none;}
   /* Scroll hint */
   .login-scroll-hint{padding:24px;text-align:center;font-size:20px;color:var(--text-faint);animation:loginBounce 2s ease-in-out infinite;flex-shrink:0;}

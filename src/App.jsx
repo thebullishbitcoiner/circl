@@ -138,7 +138,7 @@ function CopyBookmarkRefButton({ tag }) {
 }
 
 export default function App() {
-  const { pubkey, status, error, login, logout, signAndPublish, privateRelayUrls } = useAuth();
+  const { pubkey, status, error, login, loginWithBunker, beginNostrConnect, logout, signAndPublish, privateRelayUrls } = useAuth();
   const isInnerCircl = useIsInnerCircl(pubkey);
   const { follows, loading: fl, follow: followPk, unfollow: unfollowPk, refresh: refreshFollows } = useFollows({ pubkey, signAndPublish });
   const spamFilter = useSpamFilterSettings();
@@ -743,7 +743,7 @@ export default function App() {
   if (status !== "ready") {
     return (
       <>
-        <LoginScreen onLogin={login} status={status} error={error} />
+        <LoginScreen onLogin={login} onBunkerLogin={loginWithBunker} onNostrConnect={beginNostrConnect} status={status} error={error} />
       </>
     );
   }
