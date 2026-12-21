@@ -6,7 +6,9 @@
     --sage:#6366F1; --sage-soft:#E0E7FF;
     --text:#1E1B2E; --text-muted:#6B6580; --text-faint:#9B94B0;
     --border:#E0D8EF; --shadow:rgba(30,27,46,.08); --shadow-md:rgba(30,27,46,.14);
-    --bottom-nav-h: 56px;
+    /* Includes the home-indicator inset (non-zero in an installed PWA on iPhone): the nav is
+       border-box with padding-bottom:env(safe-area-inset-bottom), so 56px stays for its icons. */
+    --bottom-nav-h: calc(56px + env(safe-area-inset-bottom, 0px));
     --font-base: 14px;
     --lightning-accent: #f59e0b;
   }
