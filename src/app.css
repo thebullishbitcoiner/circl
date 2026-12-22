@@ -1777,3 +1777,27 @@
   .new-notes-avatars > *{margin-left:-6px;border-radius:50%;box-shadow:0 0 0 2px var(--bg);}
   .new-notes-avatars > *:first-child{margin-left:0;}
   @keyframes newNotesIn{from{opacity:0;transform:translateY(-10px) scale(.94);}to{opacity:1;transform:none;}}
+
+  /* ── "New version available" banner ──────────────────────────────── */
+  .update-banner{
+    position:fixed;z-index:10000;left:50%;transform:translateX(-50%);
+    top:calc(env(safe-area-inset-top, 0px) + 10px);
+    display:flex;align-items:center;gap:10px;max-width:calc(100% - 24px);
+    padding:6px 6px 6px 16px;border-radius:999px;
+    font:500 13px 'DM Sans',sans-serif;color:var(--text);white-space:nowrap;
+    background:var(--glass-tint-thick, var(--surface));
+    -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
+    border:1px solid var(--glass-stroke, var(--border));
+    box-shadow:var(--glass-shadow, 0 4px 14px rgba(0,0,0,.12));
+    animation:updateIn .3s cubic-bezier(.2,.9,.3,1.2) both;
+  }
+  .update-banner-text{overflow:hidden;text-overflow:ellipsis;}
+  .update-banner-reload{
+    border:none;border-radius:999px;padding:6px 14px;cursor:pointer;
+    font:600 13px 'DM Sans',sans-serif;color:#fff;background:var(--primary);
+  }
+  .update-banner-close{
+    display:flex;align-items:center;justify-content:center;width:28px;height:28px;
+    border:none;border-radius:50%;background:transparent;color:var(--text-muted);cursor:pointer;
+  }
+  @keyframes updateIn{from{opacity:0;transform:translate(-50%,-12px);}to{opacity:1;transform:translate(-50%,0);}}
