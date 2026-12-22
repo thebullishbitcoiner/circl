@@ -10,7 +10,8 @@
 // need re-pairing. The client key can only *ask* the remote signer to act;
 // the user's own key never leaves the signer.
 import { NostrConnectSigner, PrivateKeySigner } from "applesauce-signers";
-import { pool } from "../nostr.js";
+import { RelayPool } from "applesauce-relay";
+import { probeRelay } from "./relayHealth.js";
 
 const bytesToHex = b => Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
 const hexToBytes = h => Uint8Array.from(h.match(/../g), x => parseInt(x, 16));
@@ -40,8 +41,143 @@ let active = null;            // the live NostrConnectSigner
 let originalNostr;            // whatever window.nostr was before we replaced it
 let installed = false;
 
+// ── Transport ───────────────────────────────────────────────────────────────
+// NIP-46 messages (kind 24133) are ephemeral: relays forward them but don't
+// store them. On a phone the app is suspended while you approve in the signer
+// app, its sockets die (sometimes silently, staying "open"), and any reply
+// sent meanwhile is simply gone — the request then hangs until it times out.
+//
+// So the signer gets its own relay pool that can be thrown away and rebuilt
+// with fresh sockets (on resume, when the network returns, or when a request
+// stalls), and every unanswered request is re-sent after a rebuild.
+const newTransport = () => new RelayPool({ enablePing: true, pingFrequency: 15_000, pingTimeout: 8_000 });
+let transport = newTransport();
+const STALL_MS = 12_000;      // no reply by then → check the sockets
+const PUBLISH_WAIT_MS = 5_000;
+
+const makeDefer = () => {
+  let resolve, reject;
+  const p = new Promise((res, rej) => { resolve = res; reject = rej; });
+  p.resolve = resolve;
+  p.reject = reject;
+  return p;
+};
+const randomId = () => Math.random().toString(36).slice(2, 10);
+
+class ResilientConnectSigner extends NostrConnectSigner {
+  /** request id → { encrypted, kind } for requests still waiting on a reply */
+  inflight = new Map();
+
+  // Replaces NostrConnectSigner.makeRequest: same wire format, but remembers
+  // the request so it can be re-sent, and never blocks on a dead relay.
+  async makeRequest(method, params, kind = 24133) {
+    if (!this.remote) throw new Error("Missing remote signer pubkey");
+    const id = randomId();
+    const encrypted = await this.signer.nip44.encrypt(this.remote, JSON.stringify({ id, method, params }));
+    const p = makeDefer();
+    this.requests.set(id, p);
+    this.inflight.set(id, { encrypted, kind });
+    const settle = () => {
+      this.inflight.delete(id);
+      this.requests.delete(id);
+      this.auths.delete(id);
+      clearTimeout(stall);
+    };
+    p.then(settle, settle);
+    // Slow replies are normal (the signer may be waiting for you to approve),
+    // so only rebuild + resend if the connection itself turns out to be dead.
+    const stall = setTimeout(async () => {
+      if (!this.inflight.has(id)) return;
+      const relays = this.relays.map(url => [...transport.relays.values()].find(r => r.url === url || r.url === url + "/"));
+      const healthy = await Promise.all(relays.map(r => (r && r.connected ? probeRelay(r) : false)));
+      if (this.inflight.has(id) && healthy.some(ok => !ok)) refreshTransport("dead socket");
+    }, STALL_MS);
+
+    const sent = await this.sendRequest(id);
+    if (!sent && this.inflight.has(id)) {
+      // Nothing accepted it: rebuild the sockets and try once more right away.
+      await refreshTransport("publish failed", { resend: false });
+      if (!(await this.sendRequest(id)) && this.inflight.has(id)) {
+        p.reject(new Error(`Couldn't reach your remote signer's relay (${this.relays.join(", ")}).`));
+      }
+    }
+    return p;
+  }
+
+  /** (Re)publish a pending request as a fresh event. Resolves to whether any relay took it. */
+  async sendRequest(id) {
+    const req = this.inflight.get(id);
+    if (!req) return true;
+    try {
+      const event = await this.createRequestEvent(req.encrypted, this.remote, req.kind);
+      const results = await Promise.race([
+        Promise.resolve(this.publishMethod(this.relays, event)),
+        new Promise(r => setTimeout(() => r(null), PUBLISH_WAIT_MS)),
+      ]);
+      if (results == null) return false;
+      return Array.isArray(results) ? results.some(r => r?.ok) : true;
+    } catch {
+      return false;
+    }
+  }
+
+  resendInflight() {
+    for (const id of this.inflight.keys()) this.sendRequest(id);
+  }
+
+  /** Re-open the reply subscription on the current transport. */
+  async reopen() {
+    if (!this.listening) return;
+    try { this.req?.unsubscribe(); } catch {}
+    this.req = undefined;
+    this.listening = false;
+    await this.open();
+  }
+}
+
+let refreshing = null;
+let lastRefreshAt = 0;
+/** Swap in fresh sockets for the signer and re-send anything unanswered. */
+function refreshTransport(reason, { resend = true } = {}) {
+  if (refreshing) return refreshing;
+  // Don't thrash: a stall right after a rebuild just waits for the next one.
+  if (resend && Date.now() - lastRefreshAt < 4_000) return Promise.resolve();
+  refreshing = (async () => {
+    const old = transport;
+    transport = newTransport();
+    lastRefreshAt = Date.now();
+    const s = active ?? pairing;
+    if (s) {
+      await s.reopen();
+      if (resend) s.resendInflight();
+    }
+    for (const relay of old.relays.values()) { try { relay.close(); } catch {} }
+  })().finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+let pairing = null; // signer of an in-progress login (before it becomes `active`)
+
+if (typeof document !== "undefined") {
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+    if (hiddenAt && Date.now() - hiddenAt > 1_500 && (active || pairing)) refreshTransport("resumed");
+    hiddenAt = 0;
+  });
+  window.addEventListener("online", () => { if (active || pairing) refreshTransport("online"); });
+  window.addEventListener("pageshow", e => { if (e.persisted && (active || pairing)) refreshTransport("pageshow"); });
+}
+
 function makeSigner(opts) {
-  return new NostrConnectSigner({ pool, onAuth, ...opts });
+  return new ResilientConnectSigner({
+    // Always go through the *current* transport, so a rebuild takes effect
+    // for this signer without recreating it.
+    subscriptionMethod: (relays, filters) => transport.subscription(relays, filters),
+    publishMethod: (relays, event) => transport.publish(relays, event),
+    onAuth,
+    ...opts,
+  });
 }
 
 /** A NIP-07-shaped facade over the remote signer. */
@@ -139,6 +275,7 @@ export async function loginWithBunkerUri(uri) {
 
   await logoutRemoteSigner();
   const signer = makeSigner({ relays: parsed.relays, remote: parsed.remote });
+  pairing = signer;
   const TIMEOUT_MSG = "The remote signer didn't respond. Check it's online and approve the connection, then try again.";
   try {
     try {
@@ -156,6 +293,8 @@ export async function loginWithBunkerUri(uri) {
   } catch (e) {
     signer.close().catch(() => {});
     throw e;
+  } finally {
+    if (pairing === signer) pairing = null;
   }
 }
 
@@ -170,8 +309,13 @@ export function startNostrConnect() {
   const abort = new AbortController();
   const done = (async () => {
     await logoutRemoteSigner();
-    await signer.waitForSigner(abort.signal);
-    return finishLogin(signer);
+    pairing = signer;
+    try {
+      await signer.waitForSigner(abort.signal);
+      return await finishLogin(signer);
+    } finally {
+      if (pairing === signer) pairing = null;
+    }
   })();
   done.catch(() => signer.close().catch(() => {}));
   return { uri, done, cancel: () => abort.abort() };

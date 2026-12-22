@@ -15,6 +15,7 @@ import {
 } from "./utils.js";
 import useAuth from "./hooks/useAuth.js";
 import { nostrSubscribe, eventLoader, eventStore, pool, validRelays } from "./nostr.js";
+import { reviveStaleRelays } from "./utils/relayHealth.js";
 import { DEFAULT_RELAYS, UNFOLLOW_KIND } from "./constants.js";
 import useFollows from "./hooks/useFollows.js";
 import useFeed from "./hooks/useFeed.js";
@@ -772,8 +773,14 @@ export default function App() {
     let hiddenAt = 0;
     const onVis = () => {
       if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
-      if (hiddenAt && Date.now() - hiddenAt > 60_000) resumeRefreshRef.current?.();
+      const away = hiddenAt ? Date.now() - hiddenAt : 0;
       hiddenAt = 0;
+      if (away < 3_000) return;
+      // Sockets can come back from a suspend looking open but dead; replace
+      // those first so publishing (and the refresh below) uses live ones.
+      reviveStaleRelays(pool).then(dropped => {
+        if (away > 60_000 || dropped.length) resumeRefreshRef.current?.();
+      });
     };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
