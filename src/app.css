@@ -1630,6 +1630,12 @@
     --glass-stroke: rgba(30,27,46,.09);            /* outer hairline */
     --glass-shadow: 0 12px 32px rgba(30,27,46,.14), 0 2px 8px rgba(30,27,46,.06);
     --glass-fill: rgba(255,255,255,.5);            /* controls sitting on glass */
+    /* Floating chrome (nav, menus, toasts) also brightens/dims what shows
+       through it, so icons keep their contrast over any content — a white
+       card in dark mode, a dark photo in light mode. */
+    --glass-blur-float: blur(24px) saturate(180%) brightness(1.12);
+    --glass-tint-float: rgba(255,255,255,.8);
+    --glass-icon-halo: none;
   }
   .dark{
     --glass-tint: rgba(34,30,50,.38);
@@ -1640,14 +1646,17 @@
     --glass-stroke: rgba(0,0,0,.35);
     --glass-shadow: 0 12px 32px rgba(0,0,0,.5), 0 2px 8px rgba(0,0,0,.3);
     --glass-fill: rgba(255,255,255,.07);
+    --glass-blur-float: blur(24px) saturate(150%) brightness(.48);
+    --glass-tint-float: rgba(30,26,44,.5);
+    --glass-icon-halo: drop-shadow(0 0 5px rgba(0,0,0,.55));
   }
 
   /* Floating glass: nav pill, menus, popovers, toasts */
   .bottom-nav, .dark .bottom-nav,
   .note-card-menu, .ep-popover, .audio-player-bar, .toast{
-    background: var(--glass-sheen), var(--glass-tint);
-    -webkit-backdrop-filter: var(--glass-blur);
-    backdrop-filter: var(--glass-blur);
+    background: var(--glass-sheen), var(--glass-tint-float);
+    -webkit-backdrop-filter: var(--glass-blur-float);
+    backdrop-filter: var(--glass-blur-float);
     border: 1px solid var(--glass-stroke);
     box-shadow: inset 0 1px 0 var(--glass-edge), inset 0 0 0 1px var(--glass-rim), var(--glass-shadow);
   }
@@ -1706,7 +1715,9 @@
   .bottom-nav-inner{ position: relative; z-index: 0; }
   /* Icons stay legible over busy content showing through the glass */
   .bottom-nav-item, .bottom-settings-btn{ color: var(--text-muted); }
+  .dark .bottom-nav-item, .dark .bottom-settings-btn{ color: rgba(236,232,248,.82); }
   .bottom-nav-item.active, .bottom-settings-btn.active{ color: var(--primary); }
+  .bottom-nav-item svg, .bottom-settings-btn svg{ filter: var(--glass-icon-halo); }
 
   /* Audio player floats above the pill as its own glass card (mobile) */
   .audio-player-bar{ left: 12px; right: 12px; bottom: calc(var(--bottom-nav-h) - 2px); border-radius: 22px; }
@@ -1734,12 +1745,12 @@
 
   /* No backdrop blur (old browsers) or the user asked for less transparency: go solid */
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
-    :root{ --glass-tint: rgba(249,247,255,.97); --glass-tint-thick: var(--bg); }
-    .dark{ --glass-tint: rgba(26,22,37,.97); --glass-tint-thick: var(--bg); }
+    :root{ --glass-tint: rgba(249,247,255,.97); --glass-tint-thick: var(--bg); --glass-tint-float: rgba(249,247,255,.97); }
+    .dark{ --glass-tint: rgba(26,22,37,.97); --glass-tint-thick: var(--bg); --glass-tint-float: rgba(26,22,37,.97); }
   }
   @media (prefers-reduced-transparency: reduce){
-    :root{ --glass-tint: rgba(249,247,255,.97); --glass-tint-thick: var(--bg); }
-    .dark{ --glass-tint: rgba(26,22,37,.97); --glass-tint-thick: var(--bg); }
+    :root{ --glass-tint: rgba(249,247,255,.97); --glass-tint-thick: var(--bg); --glass-tint-float: rgba(249,247,255,.97); }
+    .dark{ --glass-tint: rgba(26,22,37,.97); --glass-tint-thick: var(--bg); --glass-tint-float: rgba(26,22,37,.97); }
   }
 
   /* ── Pull to refresh ─────────────────────────────────────────────── */
