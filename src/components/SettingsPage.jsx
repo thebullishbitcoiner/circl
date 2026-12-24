@@ -463,8 +463,14 @@ function SubPage({ title, onBack, children }) {
 
 // ── Sub-pages ─────────────────────────────────────────────────────────────────
 
-function WalletSubPage({ onBack, pubkey, wallet, walletLocked, onWalletConnected, onWalletDisconnect }) {
+function WalletSubPage({ onBack, pubkey, wallet, walletLocked, walletSynced, onWalletSyncChange, onWalletConnected, onWalletDisconnect }) {
   const [walletTab, setWalletTab] = useState("rizful");
+  const [syncBusy, setSyncBusy] = useState(false);
+  const toggleSync = async () => {
+    if (syncBusy || !onWalletSyncChange) return;
+    setSyncBusy(true);
+    try { await onWalletSyncChange(!walletSynced); } finally { setSyncBusy(false); }
+  };
 
   const tabBtn = (id) => ({
     flex: 1, padding: "6px 0", borderRadius: 6, border: "none",
@@ -513,8 +519,21 @@ function WalletSubPage({ onBack, pubkey, wallet, walletLocked, onWalletConnected
               </div>
             )}
           </div>
+          {onWalletSyncChange && (
+            <div className="settings-row" style={{ marginTop: 4, opacity: syncBusy ? .6 : 1 }} onClick={toggleSync}>
+              <div>
+                <div className="settings-row-label">Sync to other devices</div>
+                <div className="settings-row-sub">Stored encrypted to your key on your relays, so the app connects this wallet wherever you sign in</div>
+              </div>
+              <label className="toggle" onClick={e => e.stopPropagation()}>
+                <input type="checkbox" checked={!!walletSynced} disabled={syncBusy} onChange={toggleSync} />
+                <div className="toggle-track" />
+                <div className="toggle-thumb" />
+              </label>
+            </div>
+          )}
           <div className="settings-row" style={{ marginTop: 4 }} onClick={onWalletDisconnect}>
-            <div className="settings-row-label" style={{ color: "#E05C8A" }}>Disconnect wallet</div>
+            <div className="settings-row-label" style={{ color: "#E05C8A" }}>{walletSynced ? "Disconnect wallet on all devices" : "Disconnect wallet"}</div>
           </div>
         </>
       ) : (
@@ -1241,7 +1260,7 @@ function SpamFilterSubPage({ onBack, spamFilter, wotCount, wotUpdatedAt, wotUpda
 // ── Main settings page ────────────────────────────────────────────────────────
 
 export default function SettingsPage({
-  onBack, dark, toggleDark, pubkey, wallet, walletLocked, onWalletConnected, onWalletDisconnect,
+  onBack, dark, toggleDark, pubkey, wallet, walletLocked, walletSynced, onWalletSyncChange, onWalletConnected, onWalletDisconnect,
   zapSettings = { amount: 21, msg: "" }, onSaveZapSettings,
   textSize = "medium", onTextSizeChange,
   signAndPublish,
@@ -1261,7 +1280,7 @@ export default function SettingsPage({
   };
 
   if (subPage === "wallet") {
-    return <WalletSubPage onBack={() => setSubPage(null)} pubkey={pubkey} wallet={wallet} walletLocked={walletLocked} onWalletConnected={onWalletConnected} onWalletDisconnect={onWalletDisconnect} />;
+    return <WalletSubPage onBack={() => setSubPage(null)} pubkey={pubkey} wallet={wallet} walletLocked={walletLocked} walletSynced={walletSynced} onWalletSyncChange={onWalletSyncChange} onWalletConnected={onWalletConnected} onWalletDisconnect={onWalletDisconnect} />;
   }
   if (subPage === "zaps") {
     return <ZapsSubPage onBack={() => setSubPage(null)} zapSettings={zapSettings} onSaveZapSettings={onSaveZapSettings} />;

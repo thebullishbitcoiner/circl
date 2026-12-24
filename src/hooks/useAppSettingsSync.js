@@ -55,8 +55,8 @@ function applySnapshot(settings, { setDark, setTextSize, contentSettings, saveZa
 /**
  * Mirrors the local-only appearance/content/zap settings hooks to a single
  * self-encrypted (NIP-44) NIP-78 (kind 30078) app-data event, so they persist
- * across devices. Wallet settings are intentionally excluded (credential, not
- * a preference).
+ * across devices. The wallet connection syncs separately (useWallet.js,
+ * d=circl-wallet) since it's a credential with its own opt-out.
  */
 export default function useAppSettingsSync({
   pubkey, signAndPublish,

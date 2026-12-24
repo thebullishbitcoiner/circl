@@ -475,7 +475,7 @@ export default function App() {
     setFloatingCompose(true);
   };
 
-  const { wallet, locked: walletLocked, saveWallet, disconnect: disconnectWallet } = useWallet(pubkey);
+  const { wallet, locked: walletLocked, synced: walletSynced, saveWallet, disconnect: disconnectWallet, setSync: setWalletSync } = useWallet({ pubkey, signAndPublish, privateRelayUrls });
   const { sendZap } = useZap(wallet);
   const { zapSettings, saveZapSettings } = useZapSettings();
   useAppSettingsSync({
@@ -2001,9 +2001,19 @@ export default function App() {
                   pubkey={pubkey}
                   wallet={wallet}
                   walletLocked={walletLocked}
+                  walletSynced={walletSynced}
+                  onWalletSyncChange={async on => {
+                    try {
+                      await setWalletSync(on);
+                      showToast(on ? "Wallet will sync to your other devices" : "Wallet sync off — other devices keep their copy");
+                    } catch (e) {
+                      showToast(e?.message || "Could not update wallet sync");
+                    }
+                  }}
                   onWalletConnected={async data => {
                     try {
-                      await saveWallet(data);
+                      const { syncFailed } = (await saveWallet(data)) ?? {};
+                      if (syncFailed) { showToast("Wallet connected on this device — sync will retry later"); return; }
                       showToast(data.lightning_address ? `⚡ ${data.lightning_address} connected!` : "⚡ Wallet connected!");
                     } catch (e) {
                       showToast(e?.message || "Could not save wallet connection");
