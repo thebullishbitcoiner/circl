@@ -373,7 +373,8 @@ export default function App() {
   const [navStack, setNavStack] = useState([]);
 
   const pushNav = entry => setNavStack(s => [...s, entry]);
-  const popNav = () => setNavStack(s => s.slice(0, -1));
+  const lastInAppPopRef = useRef(0);
+  const popNav = () => { lastInAppPopRef.current = Date.now(); setNavStack(s => s.slice(0, -1)); };
   const clearNav = () => setNavStack([]);
 
   // Nav panels overlay the current view instead of unmounting it, so any
@@ -851,6 +852,68 @@ export default function App() {
     feedScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
   };
   const anyPanelOpen = settingsOpen || !!openStreamEvent || navStack.length > 0;
+
+  // Browser/OS back (edge swipe in Safari/Chrome, Android back, desktop Back)
+  // closes the top panel instead of leaving the app: while any panel is open,
+  // one "guard" history entry sits on top of the app's entry. Consuming it
+  // (popstate) closes one panel and re-arms it if more remain open.
+  // (The Profile tab's own root entry isn't a panel — nothing to go back to.)
+  const navPanels = navStack.filter(e => !e.isTabRoot).length;
+  const backDepth = navPanels + (openStreamEvent ? 1 : 0) + (settingsOpen ? 1 : 0);
+  const backDepthRef = useRef(backDepth);
+  backDepthRef.current = backDepth;
+  const historyGuardRef = useRef(false);
+  const ignorePopsRef = useRef(0);
+  const guardCleanupRef = useRef(null);
+  const closeTopPanelRef = useRef(null);
+  closeTopPanelRef.current = () => {
+    if (navPanels > 0) popNav();
+    else if (openStreamEvent) setOpenStreamEvent(null);
+    else if (settingsOpen) setSettingsOpen(false);
+  };
+  const armHistoryGuard = () => {
+    clearTimeout(guardCleanupRef.current);
+    if (historyGuardRef.current) return;
+    try { history.pushState({ circlGuard: true }, ""); historyGuardRef.current = true; } catch {}
+  };
+  useEffect(() => {
+    if (backDepth > 0) {
+      // A history.back() we issued is still in flight — its popstate re-arms
+      if (ignorePopsRef.current === 0) armHistoryGuard();
+    } else if (historyGuardRef.current) {
+      // Everything closed in-app: drop the now-pointless guard entry — after a
+      // beat, since an in-app swipe can also fire the browser's own back
+      // gesture, whose popstate should consume the guard instead.
+      clearTimeout(guardCleanupRef.current);
+      guardCleanupRef.current = setTimeout(() => {
+        if (!historyGuardRef.current || backDepthRef.current > 0) return;
+        historyGuardRef.current = false;
+        ignorePopsRef.current++;
+        history.back();
+      }, 700);
+    }
+  }, [backDepth]);
+  useEffect(() => {
+    const onPop = () => {
+      if (ignorePopsRef.current > 0) {
+        ignorePopsRef.current--;
+        if (backDepthRef.current > 0) armHistoryGuard();
+        return;
+      }
+      if (!historyGuardRef.current) return;
+      historyGuardRef.current = false;
+      clearTimeout(guardCleanupRef.current);
+      let remaining = backDepthRef.current;
+      // The in-app swipe may already have closed a panel for this same gesture
+      if (Date.now() - lastInAppPopRef.current > 600) {
+        closeTopPanelRef.current?.();
+        remaining--;
+      }
+      if (remaining > 0) armHistoryGuard();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
   const myProfile = profiles[pubkey];
   const myDisplayName = displayName(pubkey, profiles);
   const myNpub = (() => {
