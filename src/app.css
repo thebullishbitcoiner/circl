@@ -1590,7 +1590,7 @@
   .highlight-comment{margin-top:6px;font-size:14px;color:var(--text);line-height:1.5;}
 
   /* Highlight selection popover */
-  .highlight-popover-btn{position:fixed;z-index:9999;transform:translateX(-50%);background:var(--primary);color:#fff;border:none;border-radius:20px;padding:6px 14px;font-size:13px;font-family:'DM Sans',sans-serif;font-weight:500;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.2);white-space:nowrap;animation:fadeUp .15s ease both;}
+  .highlight-popover-btn{position:fixed;z-index:9999;transform:translateX(-50%);background:var(--primary);color:#fff;border:none;border-radius:20px;padding:6px 14px;font-size:13px;font-family:'DM Sans',sans-serif;font-weight:500;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.2);white-space:nowrap;animation:fadeUp .15s ease both;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
 
   /* Highlight creation sheet */
   .highlight-sheet{padding-bottom:env(safe-area-inset-bottom);}
