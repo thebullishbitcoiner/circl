@@ -1458,25 +1458,37 @@ export default function App() {
                     </div>
                   );
                 })()}
+                {/* ProfileSearchPage: like ProfilePage, kept alive (CSS-hidden) while a
+                    result is open on top, so going back returns to the same results. */}
+                {!openStreamEvent && !settingsOpen && (() => {
+                  const idx = navStack.map(e => e.type).lastIndexOf("profile-search");
+                  if (idx === -1) return null;
+                  const entry = navStack[idx];
+                  const isTop = idx === navStack.length - 1;
+                  return (
+                    <div
+                      key={`profile-search-${entry.payload}`}
+                      style={isTop
+                        ? { height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }
+                        : { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none", overflow: "hidden", display: "flex", flexDirection: "column" }}
+                    >
+                      <ProfileSearchPage
+                        pubkeys={[entry.payload]}
+                        myPubkey={pubkey}
+                        profiles={profiles}
+                        onBack={handleBack}
+                        onOpenProfile={handleOpenProfile}
+                        onOpenThread={handleOpenThread}
+                      />
+                    </div>
+                  );
+                })()}
                 {navStack.length > 0 && !openStreamEvent && !settingsOpen && (() => {
                   const top = navStack[navStack.length - 1];
 
                   if (top.type === "profile") return null; // rendered persistently above
 
-                  if (top.type === "profile-search") {
-                    return (
-                      <div key={`profile-search-${top.payload}`} style={{ height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }}>
-                        <ProfileSearchPage
-                          pubkeys={[top.payload]}
-                          myPubkey={pubkey}
-                          profiles={profiles}
-                          onBack={handleBack}
-                          onOpenProfile={handleOpenProfile}
-                          onOpenThread={handleOpenThread}
-                        />
-                      </div>
-                    );
-                  }
+                  if (top.type === "profile-search") return null; // rendered persistently above
 
                   if (top.type === "edit-profile") {
                     return (
