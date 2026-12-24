@@ -26,6 +26,13 @@ function loadFromStorage(pubkey) {
   return Array.isArray(parsed) ? parsed : [];
 }
 
+// For components outside App's prop chain (e.g. the highlight sheet) that
+// need the user's upload servers; the hook keeps this cache current.
+export function cachedBlossomServers(pubkey) {
+  const pk = normPubkey(pubkey);
+  return isHexPubkey(pk) ? loadFromStorage(pk) : [];
+}
+
 function saveToStorage(pubkey, servers) {
   try {
     const raw = readRawStore();

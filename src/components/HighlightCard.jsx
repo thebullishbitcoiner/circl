@@ -1,6 +1,7 @@
 import { useState, useEffect, memo } from "react";
 import Avatar from "./Avatar.jsx";
 import NoteActions from "./NoteActions.jsx";
+import NoteContent from "./NoteContent.jsx";
 import NoteContextMenu from "./NoteContextMenu.jsx";
 import NoteJsonModal from "./NoteJsonModal.jsx";
 import { displayName, nip05OrNpub, relativeTime, parseHighlight, parseArticle } from "../utils.js";
@@ -132,7 +133,17 @@ function HighlightCard({
         </div>
 
         {comment && (
-          <div className="highlight-comment">{comment}</div>
+          <NoteContent
+            content={comment}
+            tags={event.tags}
+            profiles={profiles}
+            onOpenProfile={onOpenProfile}
+            onOpenHashtag={onOpenHashtag}
+            onOpenThread={onOpenThread}
+            resolveEventById={resolveEventById}
+            className="note-text highlight-comment"
+            collapsible
+          />
         )}
 
         <blockquote

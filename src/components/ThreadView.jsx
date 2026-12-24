@@ -461,6 +461,9 @@ function ThreadNoteRow({
     {highlightDraft && (
       <HighlightSheet
         text={highlightDraft.text}
+        profiles={profiles}
+        myPubkey={myPubkey}
+        customEmojis={customEmojis}
         context={highlightDraft.context}
         sourceEvent={highlightDraft.sourceEvent}
         publishHighlight={publishHighlight}

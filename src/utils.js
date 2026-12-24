@@ -802,7 +802,9 @@ export const parseHighlight = ev => {
   const eTag = ev.tags?.find(t => t[0] === "e");
   const aTag = ev.tags?.find(t => t[0] === "a");
   const rTag = ev.tags?.find(t => t[0] === "r");
-  const pTag = ev.tags?.find(t => t[0] === "p");
+  // Comment mentions are p tags too (marked "mention") — not the author
+  const pTag = ev.tags?.find(t => t[0] === "p" && t[3] === "author")
+    ?? ev.tags?.find(t => t[0] === "p" && t[3] !== "mention");
   let sourceTag = null, sourceRef = null;
   if (aTag) { sourceTag = "a"; sourceRef = aTag[1]; }
   else if (eTag) { sourceTag = "e"; sourceRef = eTag[1]; }

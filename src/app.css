@@ -1593,7 +1593,11 @@
   .highlight-popover-btn{position:fixed;z-index:9999;transform:translateX(-50%);background:var(--primary);color:#fff;border:none;border-radius:20px;padding:6px 14px;font-size:13px;font-family:'DM Sans',sans-serif;font-weight:500;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.2);white-space:nowrap;animation:fadeUp .15s ease both;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
 
   /* Highlight creation sheet */
-  .highlight-sheet{padding-bottom:env(safe-area-inset-bottom);}
+  .highlight-sheet{padding-bottom:env(safe-area-inset-bottom);max-height:92dvh;overflow-y:auto;overscroll-behavior:contain;}
+  .highlight-sheet .highlight-sheet-comment{min-height:64px;max-height:180px;overflow-y:auto;margin-bottom:6px;}
+  .highlight-sheet-mentions{margin:0 16px 6px;border:1px solid var(--border);border-radius:10px;}
+  .highlight-sheet-previews{padding:2px 16px 8px;}
+  .highlight-sheet-toolbar{border-top:none;padding:0 12px 8px;}
   .highlight-sheet-title{font-size:15px;font-weight:600;color:var(--text);text-align:center;margin:0 20px 12px;}
   .highlight-sheet-preview{margin:0 16px 10px;border-radius:8px 8px 8px 4px;}
   .highlight-sheet-comment{display:block;width:calc(100% - 32px);margin:0 16px 12px;padding:10px 12px;background:var(--surface);border:1px solid var(--border);border-radius:10px;font-family:'DM Sans',sans-serif;font-size:14px;color:var(--text);resize:none;outline:none;}

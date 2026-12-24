@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { extractContentTags, imetaTagForMedia } from "../utils.js";
 
 export default function usePublish({ signAndPublish, pubkey }) {
   const publish = useCallback(async content => {
@@ -14,7 +15,9 @@ export default function usePublish({ signAndPublish, pubkey }) {
     } catch { return null; }
   }, [signAndPublish]);
 
-  const publishHighlight = useCallback(async ({ text, context, sourceEvent, comment }) => {
+  // `comment` is composed like a note (mentions, emoji, media URLs); its
+  // p/t/emoji/imeta tags ride on the highlight itself (NIP-84 quote highlight).
+  const publishHighlight = useCallback(async ({ text, context, sourceEvent, comment, media = [], emojiTags = [] }) => {
     if (!text?.trim()) return null;
     const tags = [];
     if (sourceEvent) {
@@ -24,10 +27,17 @@ export default function usePublish({ signAndPublish, pubkey }) {
       } else {
         tags.push(["e", sourceEvent.id]);
       }
-      tags.push(["p", sourceEvent.pubkey]);
+      tags.push(["p", sourceEvent.pubkey, "", "author"]);
     }
     if (context?.trim()) tags.push(["context", context.trim()]);
-    if (comment?.trim()) tags.push(["comment", comment.trim()]);
+    const fullComment = [comment?.trim(), ...media.map(m => m.url)].filter(Boolean).join("\n");
+    if (fullComment) {
+      tags.push(["comment", fullComment]);
+      const existingPubkeys = new Set(tags.filter(t => t[0] === "p").map(t => t[1]));
+      for (const t of extractContentTags(fullComment, { existingPubkeys })) tags.push(t);
+      for (const et of emojiTags) tags.push(et);
+      for (const m of media) { const t = imetaTagForMedia(m); if (t) tags.push(t); }
+    }
     try {
       return await signAndPublish({ kind: 9802, content: text.trim(), tags });
     } catch (e) {

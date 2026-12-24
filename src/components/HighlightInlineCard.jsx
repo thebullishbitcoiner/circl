@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { displayName, parseHighlight, parseArticle } from "../utils.js";
+import NoteContent from "./NoteContent.jsx";
 import { pool } from "../nostr.js";
 import { DEFAULT_RELAYS } from "../constants.js";
 
@@ -57,7 +58,15 @@ export default function HighlightInlineCard({ event, profiles, onOpenThread, onO
   return (
     <div style={{ marginBottom: 6 }}>
       {comment && (
-        <div className="highlight-comment">{comment}</div>
+        <NoteContent
+          content={comment}
+          tags={event.tags}
+          profiles={profiles}
+          onOpenThread={onOpenThread}
+          resolveEventById={resolveEventById}
+          allowEmbeds={false}
+          className="note-text highlight-comment"
+        />
       )}
 
       <blockquote
