@@ -1483,6 +1483,54 @@ export default function App() {
                     </div>
                   );
                 })()}
+                {/* HashtagFeeds: kept alive (CSS-hidden) while something is open on top,
+                    so going back returns to the same notes and scroll position. */}
+                {!openStreamEvent && !settingsOpen && navStack.map((entry, i) => {
+                  if (entry.type !== "hashtag") return null;
+                  const isTop = i === navStack.length - 1;
+                  return (
+                    <div
+                      key={`hashtag-${i}-${entry.payload}`}
+                      style={isTop
+                        ? { height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }
+                        : { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none", overflow: "hidden", display: "flex", flexDirection: "column" }}
+                    >
+                      <HashtagFeed
+                                                    hashtag={entry.payload}
+                            profiles={profiles}
+                            onBack={handleBack}
+                            onOpenProfile={handleOpenProfile}
+                            onOpenThread={handleOpenThread}
+                            onOpenHashtag={handleOpenHashtag}
+                            myPubkey={pubkey}
+                            myProfile={myProfile}
+                            getLocalReposts={getLocalReposts}
+                            getLocalReplies={getLocalReplies}
+                            onBookmark={handleBookmark}
+                            isBookmarked={isBookmarked}
+                            getLocalZaps={getLocalZaps}
+                            addLocalZap={addLocalZap}
+                            getLocalReactions={getLocalReactions}
+                            setLocalReaction={setLocalReaction}
+                            publishEvent={publishEvent}
+                            onPrepend={prependEvent}
+                            onOpenZaps={handleOpenZaps}
+                            onOpenReactions={handleOpenReactions}
+                            onOpenReposts={handleOpenReposts}
+                            resolveEventById={resolveEventById}
+                            sendZap={sendZap}
+                            defaultZapAmount={zapSettings.amount}
+                            defaultZapMsg={zapSettings.msg}
+                            onZapFail={reason => showToast(
+                              reason === "no_lud16"  ? "⚡ No lightning address" :
+                              reason === "no_wallet" ? "⚡ No wallet connected" :
+                              `⚡ Zap failed: ${reason}`
+                            )}
+                            customEmojis={allCustomEmojis}
+                          />
+                    </div>
+                  );
+                })}
                 {navStack.length > 0 && !openStreamEvent && !settingsOpen && (() => {
                   const top = navStack[navStack.length - 1];
 
@@ -1954,44 +2002,7 @@ export default function App() {
                     );
                   }
 
-                  if (top.type === "hashtag") {
-                    return (
-                      <HashtagFeed
-                        key={top.payload}
-                        hashtag={top.payload}
-                        profiles={profiles}
-                        onBack={handleBack}
-                        onOpenProfile={handleOpenProfile}
-                        onOpenThread={handleOpenThread}
-                        onOpenHashtag={handleOpenHashtag}
-                        myPubkey={pubkey}
-                        myProfile={myProfile}
-                        getLocalReposts={getLocalReposts}
-                        getLocalReplies={getLocalReplies}
-                        onBookmark={handleBookmark}
-                        isBookmarked={isBookmarked}
-                        getLocalZaps={getLocalZaps}
-                        addLocalZap={addLocalZap}
-                        getLocalReactions={getLocalReactions}
-                        setLocalReaction={setLocalReaction}
-                        publishEvent={publishEvent}
-                        onPrepend={prependEvent}
-                        onOpenZaps={handleOpenZaps}
-                        onOpenReactions={handleOpenReactions}
-                        onOpenReposts={handleOpenReposts}
-                        resolveEventById={resolveEventById}
-                        sendZap={sendZap}
-                        defaultZapAmount={zapSettings.amount}
-                        defaultZapMsg={zapSettings.msg}
-                        onZapFail={reason => showToast(
-                          reason === "no_lud16"  ? "⚡ No lightning address" :
-                          reason === "no_wallet" ? "⚡ No wallet connected" :
-                          `⚡ Zap failed: ${reason}`
-                        )}
-                        customEmojis={allCustomEmojis}
-                      />
-                    );
-                  }
+                  if (top.type === "hashtag") return null; // rendered persistently above
 
                   if (top.type === "nip05-domain") {
                     return (
