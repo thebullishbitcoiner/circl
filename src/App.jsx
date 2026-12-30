@@ -86,6 +86,7 @@ import CircleDetailPage from "./components/CircleDetailPage.jsx";
 import EditProfilePage from "./components/EditProfilePage.jsx";
 import HashtagFeed from "./components/HashtagFeed.jsx";
 import ZapInvoiceModal from "./components/ZapInvoiceModal.jsx";
+import KeepAlivePanel from "./components/KeepAlivePanel.jsx";
 import Nip05DomainFeed from "./components/Nip05DomainFeed.jsx";
 import Nip05DomainMembers from "./components/Nip05DomainMembers.jsx";
 import { ZapsScreen, ReactionsScreen, RepostsScreen, PollVotesScreen } from "./components/ListScreens.jsx";
@@ -144,8 +145,6 @@ function CopyBookmarkRefButton({ tag }) {
 // Nav stack: each pushed entry gets a unique id (keys its kept-alive panel)
 let navSeq = 0;
 const NAV_KEEP_ALIVE = 6; // screens kept mounted, counting the one on top
-const NAV_TOP_STYLE = { height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" };
-const NAV_HIDDEN_STYLE = { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none", overflow: "hidden", display: "flex", flexDirection: "column" };
 
 export default function App() {
   const { pubkey, status, error, login, loginWithBunker, beginNostrConnect, logout, signAndPublish, privateRelayUrls } = useAuth();
@@ -2007,9 +2006,9 @@ export default function App() {
                   })();
                   if (!content) return null;
                   return (
-                    <div key={top._id} style={isTop ? NAV_TOP_STYLE : NAV_HIDDEN_STYLE}>
+                    <KeepAlivePanel key={top._id} isTop={isTop}>
                       {content}
-                    </div>
+                    </KeepAlivePanel>
                   );
                 })}
               </SwipePanel>
