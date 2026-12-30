@@ -487,14 +487,46 @@ export default function App() {
   // Wallet balance too low → show the zap invoice as a QR to pay from elsewhere
   // (reported as handled so callers don't also toast a failure)
   const [zapInvoice, setZapInvoice] = useState(null);
-  const sendZap = useCallback(async args => {
-    const r = await payZap(args);
-    if (!r.ok && r.invoice) {
-      setZapInvoice({ invoice: r.invoice, amountSats: args.amountSats, recipientPubkey: args.recipientPubkey });
-      return { ok: true, invoiceShown: true };
-    }
-    return r;
-  }, [payZap]);
+  // Last known wallet balance (msats), lowered locally as zaps go out, so a zap the
+  // wallet can't cover is known up front and its animation saved for the payment
+  const walletBalanceRef = useRef(null);
+  const sendZap = useMemo(() => {
+    // args.zapKey: event id the caller's local zap list is keyed by (defaults to eventId)
+    // args.onPaid: run once the zap receipt for a QR-paid invoice lands
+    const fn = async args => {
+      const r = await payZap(args);
+      const key = args.zapKey ?? args.eventId;
+      if (!r.ok && r.invoice) {
+        // Drop any optimistic zap the caller already counted: it isn't paid yet
+        if (key && pubkey) setZapsByEvent(prev => {
+          const cur = prev[key];
+          if (!cur?.some(z => z.zapper === pubkey && !z.id)) return prev;
+          return { ...prev, [key]: cur.filter(z => !(z.zapper === pubkey && !z.id)) };
+        });
+        setZapInvoice({
+          invoice: r.invoice, isZap: r.isZap, amountSats: args.amountSats, recipientPubkey: args.recipientPubkey,
+          onPaid: receipt => {
+            if (key) addLocalZap(key, {
+              id: receipt.id,
+              zapper: zapperPubkeyFromKind9735(receipt) ?? pubkey,
+              amount: args.amountSats * 1000,
+              comment: args.msg || "",
+            });
+            args.onPaid?.();
+          },
+          dismissOnPaid: !!args.onPaid,
+        });
+        return { ok: true, invoiceShown: true };
+      }
+      if (r.ok && walletBalanceRef.current != null) {
+        walletBalanceRef.current = Math.max(0, walletBalanceRef.current - args.amountSats * 1000);
+      }
+      return r;
+    };
+    // True when the last known balance can't cover the amount (unknown → false)
+    fn.lacksBalance = amountSats => walletBalanceRef.current != null && walletBalanceRef.current < amountSats * 1000;
+    return fn;
+  }, [payZap, pubkey, addLocalZap]);
   const { zapSettings, saveZapSettings } = useZapSettings();
   useAppSettingsSync({
     pubkey, signAndPublish,
@@ -506,6 +538,7 @@ export default function App() {
     spamFilter,
   });
   const { balance: walletBalance, transactions: walletTxs, flow24h: walletFlow24h, hasMore: walletHasMore, loadMore: walletLoadMore, loadingMore: walletLoadingMore, loading: walletLoading, error: walletError, refresh: refreshWallet } = useWalletData(wallet);
+  useEffect(() => { walletBalanceRef.current = walletBalance ?? null; }, [walletBalance]);
   const [floatingCompose, setFloatingCompose] = useState(false);
   const [composeCircle, setComposeCircle] = useState(null);
   const [composeReplyTo, setComposeReplyTo] = useState(null);
@@ -2218,6 +2251,9 @@ export default function App() {
           invoice={zapInvoice.invoice}
           amountSats={zapInvoice.amountSats}
           recipientPubkey={zapInvoice.recipientPubkey}
+          isZap={zapInvoice.isZap}
+          onPaid={zapInvoice.onPaid}
+          dismissOnPaid={zapInvoice.dismissOnPaid}
           onDismiss={() => setZapInvoice(null)}
         />
       )}

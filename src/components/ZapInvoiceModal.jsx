@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import QRCode from "react-qr-code";
 import Overlay from "./Overlay.jsx";
@@ -8,27 +8,36 @@ import { DEFAULT_RELAYS } from "../constants.js";
 
 // Shown when the connected wallet can't cover a zap: the zap's invoice as a QR
 // (plus copy / open-in-wallet) so it can be paid from another wallet. Watches
-// for the zap receipt and confirms once it lands.
-export default function ZapInvoiceModal({ invoice, amountSats, recipientPubkey, onDismiss }) {
+// for the zap receipt and confirms once it lands (onPaid gets the receipt; with
+// dismissOnPaid the sheet closes so the caller's zap animation can play instead).
+// isZap false: the recipient's server took no zap request, so the payment can't
+// count as a zap and no receipt will come.
+export default function ZapInvoiceModal({ invoice, amountSats, recipientPubkey, isZap = true, onPaid, dismissOnPaid, onDismiss }) {
   const [copied, setCopied] = useState(false);
   const [paid, setPaid] = useState(false);
+  const paidCb = useRef({ onPaid, dismissOnPaid, onDismiss });
+  paidCb.current = { onPaid, dismissOnPaid, onDismiss };
 
   useEffect(() => {
-    if (!recipientPubkey) return;
+    if (!recipientPubkey || !isZap) return;
+    let done = false;
     const relayUrls = [...new Set([...DEFAULT_RELAYS, ...pool.relays.keys()])];
     const since = Math.floor(Date.now() / 1000) - 120;
     const sub = pool.subscription(relayUrls, [{ kinds: [9735], "#p": [recipientPubkey], since }]).subscribe({
       next: ev => {
         const bolt11 = ev.tags?.find(t => t[0] === "bolt11")?.[1];
-        if (bolt11 && bolt11.toLowerCase() === invoice.toLowerCase()) {
-          haptic.heavy?.();
-          setPaid(true);
-        }
+        if (done || !bolt11 || bolt11.toLowerCase() !== invoice.toLowerCase()) return;
+        done = true;
+        haptic.heavy?.();
+        const { onPaid, dismissOnPaid, onDismiss } = paidCb.current;
+        onPaid?.(ev);
+        if (dismissOnPaid) onDismiss?.();
+        else setPaid(true);
       },
       error: () => {},
     });
     return () => sub.unsubscribe();
-  }, [invoice, recipientPubkey]);
+  }, [invoice, recipientPubkey, isZap]);
 
   const handleCopy = () => {
     haptic.light?.();
@@ -46,6 +55,7 @@ export default function ZapInvoiceModal({ invoice, amountSats, recipientPubkey, 
             <div className="zap-modal-title">⚡ Zap {amountSats ? `${amountSats.toLocaleString()} sats` : ""}</div>
             <div className="zap-modal-sub">
               {paid ? "Paid" : "Insufficient wallet balance. Pay this invoice from another wallet."}
+              {!paid && !isZap && " The recipient's server doesn't support Nostr zaps, so this payment won't show as a zap."}
             </div>
           </div>
           <button type="button" className="zap-modal-close" onClick={onDismiss} aria-label="Close">×</button>

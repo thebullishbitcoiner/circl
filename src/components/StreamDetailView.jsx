@@ -124,24 +124,32 @@ export default function StreamDetailView({
     .filter(Boolean);
   const streamATag = `30311:${event.pubkey}:${stream.d ?? ""}`;
 
-  const doSendZap = useCallback(async ({ amount, msg }) => {
+  const doSendZap = useCallback(async ({ amount, msg, onPaid }) => {
     if (!sendZap) { onZapFail?.("no_wallet"); return; }
     if (!recipientLnAddr) { onZapFail?.("no_lud16"); return; }
-    const result = await sendZap({ amountSats: amount, recipientLnAddr, recipientPubkey: event.pubkey, aTag: streamATag, extraRelays: streamRelays, msg });
+    const result = await sendZap({ amountSats: amount, recipientLnAddr, recipientPubkey: event.pubkey, aTag: streamATag, extraRelays: streamRelays, msg, zapKey: event.id, onPaid });
     if (!result.ok) onZapFail?.(result.reason);
-  }, [sendZap, recipientLnAddr, event.pubkey, streamATag, streamRelays, onZapFail]);
+  }, [sendZap, recipientLnAddr, event.pubkey, event.id, streamATag, streamRelays, onZapFail]);
 
   const handleZapFromModal = useCallback(({ amount, msg }) => {
     setShowZapModal(false);
-    const coords = zapBtnRef.current
-      ? (() => { const r = zapBtnRef.current.getBoundingClientRect(); return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; })()
-      : null;
-    if (coords) onRequestModal?.(<ZapAnimation cx={coords.cx} cy={coords.cy} onDone={dismiss} />);
+    const animate = () => {
+      const coords = zapBtnRef.current?.isConnected
+        ? (() => { const r = zapBtnRef.current.getBoundingClientRect(); return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; })()
+        : null;
+      if (coords) onRequestModal?.(<ZapAnimation cx={coords.cx} cy={coords.cy} onDone={dismiss} />);
+    };
+    // Wallet can't cover it: invoice sheet now, animation + count once paid
+    if (sendZap?.lacksBalance?.(amount) && recipientLnAddr) {
+      doSendZap({ amount, msg, onPaid: animate });
+      return;
+    }
+    animate();
     setTimeout(() => {
       addLocalZap?.(event.id, { zapper: myPubkey, amount: amount * 1000, comment: msg || "" });
       doSendZap({ amount, msg });
     }, 680);
-  }, [doSendZap, addLocalZap, event.id, myPubkey, onRequestModal, dismiss]);
+  }, [doSendZap, sendZap, recipientLnAddr, addLocalZap, event.id, myPubkey, onRequestModal, dismiss]);
 
   const handleSendComment = useCallback(async () => {
     const text = commentText.trim();

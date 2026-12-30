@@ -88,15 +88,31 @@ export default function NoteActions({
     addLocalZap?.(event.id, { zapper: myPubkey, amount: amount * 1000, comment: msg || "" });
   };
 
-  const doSendZap = useCallback(async ({ amount, msg }) => {
+  const doSendZap = useCallback(async ({ amount, msg, onPaid }) => {
     if (!sendZap) { onZapFail?.("no_wallet"); return; }
     if (!recipientLnAddr) { onZapFail?.("no_lud16"); return; }
-    const result = await sendZap({ amountSats: amount, recipientLnAddr, recipientPubkey: event.pubkey, eventId: event.id, eventKind: event.kind, aTag: coord, msg });
+    const result = await sendZap({ amountSats: amount, recipientLnAddr, recipientPubkey: event.pubkey, eventId: event.id, eventKind: event.kind, aTag: coord, msg, onPaid });
     if (!result.ok) onZapFail?.(result.reason);
   }, [sendZap, recipientLnAddr, event.pubkey, event.id, event.kind, coord, onZapFail]);
 
+  const playZapAnim = () => {
+    const r = zapBtnRef.current?.isConnected ? zapBtnRef.current.getBoundingClientRect() : null;
+    const coords = r && r.width ? { cx: r.left + r.width / 2, cy: r.top + r.height / 2 } : { cx: window.innerWidth / 2, cy: window.innerHeight / 2 };
+    if (coords) openModal(<ZapAnimation cx={coords.cx} cy={coords.cy} onDone={dismiss} />);
+  };
+
+  // Wallet can't cover it: no animation or count yet. The invoice sheet opens straight
+  // away and both happen once it's paid (the receipt itself adds the zap).
+  const zapViaInvoice = ({ amount, msg }) => {
+    if (!sendZap?.lacksBalance?.(amount) || !recipientLnAddr) return false;
+    doSendZap({ amount, msg, onPaid: () => { haptic.zap(); playZapAnim(); } });
+    if (event.pubkey !== myPubkey) broadcastEvent(event, { silent: true });
+    return true;
+  };
+
   const handleZapFromModal = ({ amount, msg }) => {
     setShowZapModal(false);
+    if (zapViaInvoice({ amount, msg })) return;
     if (zapBtnRef.current) {
       const r = zapBtnRef.current.getBoundingClientRect();
       zapAnimCoords.current = { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
@@ -108,6 +124,7 @@ export default function NoteActions({
   };
 
   const handleZapInstant = useCallback(() => {
+    if (zapViaInvoice({ amount: defaultZapAmount, msg: defaultZapMsg })) return;
     haptic.zap();
     const coords = zapBtnRef.current
       ? (() => { const r = zapBtnRef.current.getBoundingClientRect(); return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; })()

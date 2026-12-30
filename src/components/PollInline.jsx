@@ -41,15 +41,25 @@ export default function PollInline({
     setShowZapModal(false);
     const optId = zapTarget; setZapTarget(null);
     if (!optId) return;
-    setLocalVote(optId);
-    setLocalCounts(prev => { const b = prev ?? voteCounts; return { ...b, [optId]: (b[optId] ?? 0) + amount }; });
-    openModal(<ZapAnimation cx={window.innerWidth / 2} cy={window.innerHeight / 2} onDone={dismiss} />);
-    setTimeout(async () => {
+    const countVote = () => {
+      setLocalVote(optId);
+      setLocalCounts(prev => { const b = prev ?? voteCounts; return { ...b, [optId]: (b[optId] ?? 0) + amount }; });
+    };
+    const animate = () => openModal(<ZapAnimation cx={window.innerWidth / 2} cy={window.innerHeight / 2} onDone={dismiss} />);
+    const doZap = async onPaid => {
       if (!sendZap) { onZapFail?.("no_wallet"); return; }
       if (!recipientLnAddr) { onZapFail?.("no_lud16"); return; }
-      const r = await sendZap({ amountSats: amount, recipientLnAddr, recipientPubkey: event.pubkey, eventId: event.id, eventKind: event.kind, msg, pollOption: optId });
+      const r = await sendZap({ amountSats: amount, recipientLnAddr, recipientPubkey: event.pubkey, eventId: event.id, eventKind: event.kind, msg, pollOption: optId, onPaid });
       if (!r.ok) onZapFail?.(r.reason);
-    }, 680);
+    };
+    // Wallet can't cover it: invoice sheet now, vote + animation once paid
+    if (sendZap?.lacksBalance?.(amount) && recipientLnAddr) {
+      doZap(() => { countVote(); animate(); });
+      return;
+    }
+    countVote();
+    animate();
+    setTimeout(() => doZap(), 680);
   };
 
   const handleClick = optId => {

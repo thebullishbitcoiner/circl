@@ -103,7 +103,9 @@ export default function useZap(wallet) {
         result = await client.payInvoice({ invoice: pr });
       } catch (e) {
         // Wallet can't cover it: hand the invoice back so it can be paid elsewhere
-        if (isInsufficientBalance(e)) return { ok: false, reason: "insufficient_balance", invoice: pr };
+        // (isZap: the invoice commits to a signed zap request, so paying it from any
+        // wallet makes the recipient's server publish a zap receipt)
+        if (isInsufficientBalance(e)) return { ok: false, reason: "insufficient_balance", invoice: pr, isZap: !!signed };
         throw e;
       }
 

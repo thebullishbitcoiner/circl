@@ -90,24 +90,33 @@ function PollCard({
     setZapTargetOption(null);
     if (!optId) return;
 
-    setLocalVote(optId);
-    setLocalVoteCounts(prev => {
-      const base = prev ?? voteCounts;
-      return { ...base, [optId]: (base[optId] ?? 0) + amount };
-    });
+    const countVote = () => {
+      setLocalVote(optId);
+      setLocalVoteCounts(prev => {
+        const base = prev ?? voteCounts;
+        return { ...base, [optId]: (base[optId] ?? 0) + amount };
+      });
+    };
+    const animate = () => openModal(<ZapAnimation cx={window.innerWidth / 2} cy={window.innerHeight / 2} onDone={dismiss} />);
 
-    const doZap = async () => {
+    const doZap = async (onPaid) => {
       if (!sendZap) { onZapFail?.("no_wallet"); return; }
       if (!recipientLnAddr) { onZapFail?.("no_lud16"); return; }
       const result = await sendZap({
         amountSats: amount, recipientLnAddr, recipientPubkey: event.pubkey,
-        eventId: event.id, eventKind: event.kind, msg, pollOption: optId,
+        eventId: event.id, eventKind: event.kind, msg, pollOption: optId, onPaid,
       });
       if (!result.ok) onZapFail?.(result.reason);
     };
 
-    openModal(<ZapAnimation cx={window.innerWidth / 2} cy={window.innerHeight / 2} onDone={dismiss} />);
-    setTimeout(doZap, 680);
+    // Wallet can't cover it: invoice sheet now, vote + animation once paid
+    if (sendZap?.lacksBalance?.(amount) && recipientLnAddr) {
+      doZap(() => { countVote(); animate(); });
+      return;
+    }
+    countVote();
+    animate();
+    setTimeout(() => doZap(), 680);
   };
 
   const handleOptionClick = optId => {

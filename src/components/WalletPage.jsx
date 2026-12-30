@@ -106,6 +106,8 @@ function SendView({ onDismiss, onSuccess, recentRecipients, profiles, sendZap })
     if (!inv) return;
     setPhase("paying");
     const result = await payWithNWC(inv);
+    // Invoice sheet opened instead (balance too low): stay on the form beneath it
+    if (result.invoiceShown) { setPhase("zap"); return; }
     if (result.ok) { setPhase("paid"); onSuccess?.(); }
     else { setError(result.reason || "Payment failed"); setPhase("error"); }
   };
@@ -118,6 +120,8 @@ function SendView({ onDismiss, onSuccess, recentRecipients, profiles, sendZap })
     if (!sendZap) { setError("Wallet not connected."); setPhase("error"); return; }
     setPhase("paying");
     const result = await sendZap({ amountSats: effectiveAmount, recipientLnAddr: lnAddr, recipientPubkey: zapTarget, msg: zapMsg });
+    // Invoice sheet opened instead (balance too low): stay on the form beneath it
+    if (result.invoiceShown) { setPhase("zap"); return; }
     if (result.ok) { setPhase("paid"); onSuccess?.(); }
     else { setError(result.reason || "Payment failed"); setPhase("error"); }
   };

@@ -69,12 +69,15 @@ export default function LightningSheet({
     if (!sendZap) { onZapFail?.("no_wallet"); return; }
     if (!zapAddr)  { onZapFail?.("no_lud16");  return; }
     onDismiss?.();
-    onZapSuccess?.();
+    // Wallet can't cover it: the animation waits for the invoice to be paid
+    const viaInvoice = !!sendZap.lacksBalance?.(amount);
+    if (!viaInvoice) onZapSuccess?.();
     const result = await sendZap({
       amountSats: amount,
       recipientLnAddr: zapAddr,
       recipientPubkey: pubkey,
       msg,
+      onPaid: viaInvoice ? onZapSuccess : undefined,
     });
     if (!result.ok) onZapFail?.(result.reason);
   };

@@ -31,13 +31,18 @@ export default function useWalletData(wallet) {
     try {
       client = new NWCClient({ nostrWalletConnectUrl: wallet.nwc_uri });
       const oneDayAgo = Math.floor(Date.now() / 1000) - 86400;
-      const [balRes, txRes, flowRes] = await Promise.all([
-        client.getBalance(),
-        client.listTransactions({ limit: PAGE_SIZE, offset: 0 }),
+      // Balance is kept even if the wallet can't list transactions (it's also used to
+      // tell up front when a zap needs paying from another wallet)
+      const [balSet, txSet, flowRes] = await Promise.all([
+        client.getBalance().then(v => ({ v }), e => ({ e })),
+        client.listTransactions({ limit: PAGE_SIZE, offset: 0 }).then(v => ({ v }), e => ({ e })),
         client.listTransactions({ from: oneDayAgo, limit: 500 }).catch(() => ({ transactions: [] })),
       ]);
       if (abortRef.current) return;
-      setBalance(balRes.balance);
+      if (balSet.v) setBalance(balSet.v.balance);
+      if (balSet.e) throw balSet.e;
+      if (txSet.e) throw txSet.e;
+      const txRes = txSet.v;
       const txns = txRes.transactions ?? [];
       offsetRef.current = txns.length;
       setTransactions(txns);
