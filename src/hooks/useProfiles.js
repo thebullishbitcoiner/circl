@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { isHexPubkey, normPubkey, nip19 } from "../utils.js";
+import { getProfileContent } from "applesauce-core/helpers/profile";
 import { pool, eventStore, relayUrls$ } from "../nostr.js";
 
 const PRIORITY_COUNT = 32; // self + notification actors + first feed authors
@@ -131,13 +132,18 @@ export default function useProfiles({ pubkeys }) {
     return initial;
   });
 
-  // Reactive updates: when any kind-0 is added to EventStore, update state
+  // Reactive updates: when any kind-0 is added to EventStore, update state.
+  // Parse the inserted event itself rather than reading back through
+  // eventStore.profile(): that model is cached (kept warm after a recent
+  // lookup), and insert$ reaches us before the model has seen the new event —
+  // so a profile that arrives right after a miss would read as still missing.
+  // (insert$ only fires for a new winning version, so this event is current.)
   useEffect(() => {
     const sub = eventStore.insert$.subscribe(event => {
       if (event.kind !== 0) return;
       const k = normalizeProfilePubkey(event.pubkey);
       if (!k) return;
-      const content = profileFromStore(k);
+      const content = getProfileContent(event);
       if (!content) return;
       setProfiles(prev => ({ ...prev, [k]: toProfileShape(k, content) }));
     });
