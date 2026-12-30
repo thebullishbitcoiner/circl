@@ -141,6 +141,12 @@ function CopyBookmarkRefButton({ tag }) {
   );
 }
 
+// Nav stack: each pushed entry gets a unique id (keys its kept-alive panel)
+let navSeq = 0;
+const NAV_KEEP_ALIVE = 6; // screens kept mounted, counting the one on top
+const NAV_TOP_STYLE = { height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" };
+const NAV_HIDDEN_STYLE = { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none", overflow: "hidden", display: "flex", flexDirection: "column" };
+
 export default function App() {
   const { pubkey, status, error, login, loginWithBunker, beginNostrConnect, logout, signAndPublish, privateRelayUrls } = useAuth();
   const isInnerCircl = useIsInnerCircl(pubkey);
@@ -373,7 +379,7 @@ export default function App() {
   const [openStreamEvent, setOpenStreamEvent] = useState(null);
   const [navStack, setNavStack] = useState([]);
 
-  const pushNav = entry => setNavStack(s => [...s, entry]);
+  const pushNav = entry => setNavStack(s => [...s, { ...entry, _id: ++navSeq }]);
   const lastInAppPopRef = useRef(0);
   const popNav = () => { lastInAppPopRef.current = Date.now(); setNavStack(s => s.slice(0, -1)); };
   const clearNav = () => setNavStack([]);
@@ -1345,210 +1351,85 @@ export default function App() {
               </div>
 
               <SwipePanel open={navStack.length > 0 && !openStreamEvent && !settingsOpen} onSwipeRight={handleBack}>
-                {/* Keep MutedPage mounted when a profile is opened on top of it */}
-                {navStack.length >= 2 && !openStreamEvent && !settingsOpen && (() => {
-                  const prev = navStack[navStack.length - 2];
-                  const top  = navStack[navStack.length - 1];
-                  if (prev.type === "muted" && top.type === "profile") {
+                {/* Every stacked screen stays mounted (CSS-hidden) under the one on top,
+                    so going back returns to it exactly as left: scroll position,
+                    loaded items, inputs. Only the most recent NAV_KEEP_ALIVE are kept. */}
+                {!openStreamEvent && !settingsOpen && navStack.map((top, i) => {
+                  const isTop = i === navStack.length - 1;
+                  if (navStack.length - 1 - i >= NAV_KEEP_ALIVE) return null;
+                  const content = (() => {
+                  if (top.type === "profile") {
                     return (
-                      <div key="hidden-muted" style={{ display: "none", height: "100%" }}>
-                        <MutedPage
-                          pubkey={pubkey}
-                          follows={follows}
-                          isTrusted={wot.isTrusted}
-                          mutes={mutes}
-                          hashtags={mutedHashtags}
-                          words={mutedWords}
-                          threads={mutedThreads}
-                          muteEvent={muteEvent}
+                      <ProfilePage
+                          pubkey={top.payload}
+                          myPubkey={pubkey}
                           profiles={profiles}
-                          onUnmute={handleUnmuteUser}
-                          onMuteUser={handleMuteUser}
-                          onMuteHashtag={handleMuteHashtag}
-                          onUnmuteHashtag={handleUnmuteHashtag}
-                          onMuteWord={handleMuteWord}
-                          onUnmuteWord={handleUnmuteWord}
-                          onUnmuteThread={handleUnmuteThread}
+                          follows={follows}
+                          events={mergedFeedPool}
+                          getLocalReposts={getLocalReposts}
+                          getLocalReplies={getLocalReplies}
+                          isOwn={top.payload === pubkey}
+                          backLabel={backLabel}
+                          showBack={i > 0 || !top.isTabRoot}
+                          onBack={handleBack}
                           onOpenProfile={handleOpenProfile}
+                          onOpenNote={handleOpenNote}
                           onOpenThread={handleOpenThread}
+                          onOpenHashtag={handleOpenHashtag}
+                          onOpenNip05Domain={handleOpenNip05Domain}
+                          onOpenZaps={handleOpenZaps}
+                          onOpenReactions={handleOpenReactions}
+                          onOpenReposts={handleOpenReposts}
+                          myProfile={myProfile}
+                          onPublish={prependEvent}
+                          publishEvent={publishEvent}
+                          publishHighlight={publishHighlight}
+                          onPrepend={prependEvent}
+                          onBookmark={handleBookmark}
+                          isBookmarked={isBookmarked}
+                          getLocalZaps={getLocalZaps}
+                          addLocalZap={addLocalZap}
+                          getLocalReactions={getLocalReactions}
+                          setLocalReaction={setLocalReaction}
+                          sendZap={sendZap}
+                          defaultZapAmount={zapSettings.amount}
+                          defaultZapMsg={zapSettings.msg}
+                          onZapFail={reason => showToast(
+                            reason === "no_lud16"  ? "⚡ No lightning address" :
+                            reason === "no_wallet" ? "⚡ No wallet connected" :
+                            `⚡ Zap failed: ${reason}`
+                          )}
+                          onRequestModal={setPanelModal}
+                          onDismissModal={() => setPanelModal(null)}
                           resolveEventById={resolveEventById}
-                        />
-                      </div>
+                          onOpenCircle={handleOpenCircle}
+                          onFollow={followPk}
+                          onUnfollow={unfollowPk}
+                          onOpenPollVotes={handleOpenPollVotes}
+                          onOpenArticle={handleOpenArticle}
+                          onOpenStream={setOpenStreamEvent}
+                          scrollToTopTrigger={isTop && top.payload === pubkey ? profileScrollTrigger : 0}
+                          customEmojis={allCustomEmojis}
+                          onEditProfile={top.payload === pubkey ? handleEditProfile : undefined}
+                          ownPinnedIds={top.payload === pubkey ? pinnedIds : undefined}
+                          onOpenProfileSearch={handleOpenProfileSearch}
+                          blossomServers={blossomServers}
+                      />
                     );
                   }
-                  if (prev.type !== "circle" || top.type !== "profile") return null;
-                  const isOwnCircle = prev.payload.pubkey === pubkey;
-                  return (
-                    <div key={`hidden-circle-${prev.payload.pubkey}`} style={{ display: "none", height: "100%" }}>
-                      <CirclePage
-                        key={prev.payload.pubkey}
-                        pubkey={prev.payload.pubkey}
-                        follows={isOwnCircle ? follows : prev.payload.follows}
-                        profiles={profiles}
-                        onOpenProfile={handleOpenProfile}
-                        onBack={handleBack}
-                        myPubkey={pubkey}
-                        myFollows={follows}
-                        onFollow={followPk}
-                        onUnfollow={unfollowPk}
-                        isOwnCircle={isOwnCircle}
-                      />
-                    </div>
-                  );
-                })()}
-                {/* ProfilePage: always rendered when in navStack, CSS-hidden when not top.
-                    Keeping the same React element alive preserves scroll position. */}
-                {!openStreamEvent && !settingsOpen && (() => {
-                  const entries = navStack.map((e, i) => ({ e, i }));
-                  const found = [...entries].reverse().find(({ e }) => e.type === "profile");
-                  if (!found) return null;
-                  const { e: profileEntry, i: idx } = found;
-                  const isTop = idx === navStack.length - 1;
-                  return (
-                    <div
-                      key={`profile-${profileEntry.payload}`}
-                      style={isTop
-                        ? { height: "100%" }
-                        : { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none", overflow: "hidden" }}
-                    >
-                      <ProfilePage
-                        key={profileEntry.payload}
-                        pubkey={profileEntry.payload}
-                        myPubkey={pubkey}
-                        profiles={profiles}
-                        follows={follows}
-                        events={mergedFeedPool}
-                        getLocalReposts={getLocalReposts}
-                        getLocalReplies={getLocalReplies}
-                        isOwn={profileEntry.payload === pubkey}
-                        backLabel={backLabel}
-                        showBack={idx > 0 || !profileEntry.isTabRoot}
-                        onBack={handleBack}
-                        onOpenProfile={handleOpenProfile}
-                        onOpenNote={handleOpenNote}
-                        onOpenThread={handleOpenThread}
-                        onOpenHashtag={handleOpenHashtag}
-                        onOpenNip05Domain={handleOpenNip05Domain}
-                        onOpenZaps={handleOpenZaps}
-                        onOpenReactions={handleOpenReactions}
-                        onOpenReposts={handleOpenReposts}
-                        myProfile={myProfile}
-                        onPublish={prependEvent}
-                        publishEvent={publishEvent}
-                        publishHighlight={publishHighlight}
-                        onPrepend={prependEvent}
-                        onBookmark={handleBookmark}
-                        isBookmarked={isBookmarked}
-                        getLocalZaps={getLocalZaps}
-                        addLocalZap={addLocalZap}
-                        getLocalReactions={getLocalReactions}
-                        setLocalReaction={setLocalReaction}
-                        sendZap={sendZap}
-                        defaultZapAmount={zapSettings.amount}
-                        defaultZapMsg={zapSettings.msg}
-                        onZapFail={reason => showToast(
-                          reason === "no_lud16"  ? "⚡ No lightning address" :
-                          reason === "no_wallet" ? "⚡ No wallet connected" :
-                          `⚡ Zap failed: ${reason}`
-                        )}
-                        onRequestModal={setPanelModal}
-                        onDismissModal={() => setPanelModal(null)}
-                        resolveEventById={resolveEventById}
-                        onOpenCircle={handleOpenCircle}
-                        onFollow={followPk}
-                        onUnfollow={unfollowPk}
-                        onOpenPollVotes={handleOpenPollVotes}
-                        onOpenArticle={handleOpenArticle}
-                        onOpenStream={setOpenStreamEvent}
-                        scrollToTopTrigger={isTop && profileEntry.payload === pubkey ? profileScrollTrigger : 0}
-                        customEmojis={allCustomEmojis}
-                        onEditProfile={profileEntry.payload === pubkey ? handleEditProfile : undefined}
-                        ownPinnedIds={profileEntry.payload === pubkey ? pinnedIds : undefined}
-                        onOpenProfileSearch={handleOpenProfileSearch}
-                        blossomServers={blossomServers}
-                      />
-                    </div>
-                  );
-                })()}
-                {/* ProfileSearchPage: like ProfilePage, kept alive (CSS-hidden) while a
-                    result is open on top, so going back returns to the same results. */}
-                {!openStreamEvent && !settingsOpen && (() => {
-                  const idx = navStack.map(e => e.type).lastIndexOf("profile-search");
-                  if (idx === -1) return null;
-                  const entry = navStack[idx];
-                  const isTop = idx === navStack.length - 1;
-                  return (
-                    <div
-                      key={`profile-search-${entry.payload}`}
-                      style={isTop
-                        ? { height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }
-                        : { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none", overflow: "hidden", display: "flex", flexDirection: "column" }}
-                    >
+
+                  if (top.type === "profile-search") {
+                    return (
                       <ProfileSearchPage
-                        pubkeys={[entry.payload]}
-                        myPubkey={pubkey}
-                        profiles={profiles}
-                        onBack={handleBack}
-                        onOpenProfile={handleOpenProfile}
-                        onOpenThread={handleOpenThread}
+                          pubkeys={[top.payload]}
+                          myPubkey={pubkey}
+                          profiles={profiles}
+                          onBack={handleBack}
+                          onOpenProfile={handleOpenProfile}
+                          onOpenThread={handleOpenThread}
                       />
-                    </div>
-                  );
-                })()}
-                {/* HashtagFeeds: kept alive (CSS-hidden) while something is open on top,
-                    so going back returns to the same notes and scroll position. */}
-                {!openStreamEvent && !settingsOpen && navStack.map((entry, i) => {
-                  if (entry.type !== "hashtag") return null;
-                  const isTop = i === navStack.length - 1;
-                  return (
-                    <div
-                      key={`hashtag-${i}-${entry.payload}`}
-                      style={isTop
-                        ? { height: "100%", display: "flex", flexDirection: "column", overflow: "hidden" }
-                        : { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none", overflow: "hidden", display: "flex", flexDirection: "column" }}
-                    >
-                      <HashtagFeed
-                                                    hashtag={entry.payload}
-                            profiles={profiles}
-                            onBack={handleBack}
-                            onOpenProfile={handleOpenProfile}
-                            onOpenThread={handleOpenThread}
-                            onOpenHashtag={handleOpenHashtag}
-                            myPubkey={pubkey}
-                            myProfile={myProfile}
-                            getLocalReposts={getLocalReposts}
-                            getLocalReplies={getLocalReplies}
-                            onBookmark={handleBookmark}
-                            isBookmarked={isBookmarked}
-                            getLocalZaps={getLocalZaps}
-                            addLocalZap={addLocalZap}
-                            getLocalReactions={getLocalReactions}
-                            setLocalReaction={setLocalReaction}
-                            publishEvent={publishEvent}
-                            onPrepend={prependEvent}
-                            onOpenZaps={handleOpenZaps}
-                            onOpenReactions={handleOpenReactions}
-                            onOpenReposts={handleOpenReposts}
-                            resolveEventById={resolveEventById}
-                            sendZap={sendZap}
-                            defaultZapAmount={zapSettings.amount}
-                            defaultZapMsg={zapSettings.msg}
-                            onZapFail={reason => showToast(
-                              reason === "no_lud16"  ? "⚡ No lightning address" :
-                              reason === "no_wallet" ? "⚡ No wallet connected" :
-                              `⚡ Zap failed: ${reason}`
-                            )}
-                            customEmojis={allCustomEmojis}
-                          />
-                    </div>
-                  );
-                })}
-                {navStack.length > 0 && !openStreamEvent && !settingsOpen && (() => {
-                  const top = navStack[navStack.length - 1];
-
-                  if (top.type === "profile") return null; // rendered persistently above
-
-                  if (top.type === "profile-search") return null; // rendered persistently above
+                    );
+                  }
 
                   if (top.type === "edit-profile") {
                     return (
@@ -2014,7 +1895,43 @@ export default function App() {
                     );
                   }
 
-                  if (top.type === "hashtag") return null; // rendered persistently above
+                  if (top.type === "hashtag") {
+                    return (
+                      <HashtagFeed
+                                                  hashtag={top.payload}
+                          profiles={profiles}
+                          onBack={handleBack}
+                          onOpenProfile={handleOpenProfile}
+                          onOpenThread={handleOpenThread}
+                          onOpenHashtag={handleOpenHashtag}
+                          myPubkey={pubkey}
+                          myProfile={myProfile}
+                          getLocalReposts={getLocalReposts}
+                          getLocalReplies={getLocalReplies}
+                          onBookmark={handleBookmark}
+                          isBookmarked={isBookmarked}
+                          getLocalZaps={getLocalZaps}
+                          addLocalZap={addLocalZap}
+                          getLocalReactions={getLocalReactions}
+                          setLocalReaction={setLocalReaction}
+                          publishEvent={publishEvent}
+                          onPrepend={prependEvent}
+                          onOpenZaps={handleOpenZaps}
+                          onOpenReactions={handleOpenReactions}
+                          onOpenReposts={handleOpenReposts}
+                          resolveEventById={resolveEventById}
+                          sendZap={sendZap}
+                          defaultZapAmount={zapSettings.amount}
+                          defaultZapMsg={zapSettings.msg}
+                          onZapFail={reason => showToast(
+                            reason === "no_lud16"  ? "⚡ No lightning address" :
+                            reason === "no_wallet" ? "⚡ No wallet connected" :
+                            `⚡ Zap failed: ${reason}`
+                          )}
+                          customEmojis={allCustomEmojis}
+                      />
+                    );
+                  }
 
                   if (top.type === "nip05-domain") {
                     return (
@@ -2087,7 +2004,14 @@ export default function App() {
                   }
 
                   return null;
-                })()}
+                  })();
+                  if (!content) return null;
+                  return (
+                    <div key={top._id} style={isTop ? NAV_TOP_STYLE : NAV_HIDDEN_STYLE}>
+                      {content}
+                    </div>
+                  );
+                })}
               </SwipePanel>
 
               <SwipePanel open={settingsOpen} onSwipeRight={() => setSettingsOpen(false)}>
