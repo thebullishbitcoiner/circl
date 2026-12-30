@@ -85,6 +85,7 @@ import MyCirclesPage from "./components/MyCirclesPage.jsx";
 import CircleDetailPage from "./components/CircleDetailPage.jsx";
 import EditProfilePage from "./components/EditProfilePage.jsx";
 import HashtagFeed from "./components/HashtagFeed.jsx";
+import ZapInvoiceModal from "./components/ZapInvoiceModal.jsx";
 import Nip05DomainFeed from "./components/Nip05DomainFeed.jsx";
 import Nip05DomainMembers from "./components/Nip05DomainMembers.jsx";
 import { ZapsScreen, ReactionsScreen, RepostsScreen, PollVotesScreen } from "./components/ListScreens.jsx";
@@ -477,7 +478,18 @@ export default function App() {
   };
 
   const { wallet, locked: walletLocked, synced: walletSynced, saveWallet, disconnect: disconnectWallet, setSync: setWalletSync } = useWallet({ pubkey, signAndPublish, privateRelayUrls });
-  const { sendZap } = useZap(wallet);
+  const { sendZap: payZap } = useZap(wallet);
+  // Wallet balance too low → show the zap invoice as a QR to pay from elsewhere
+  // (reported as handled so callers don't also toast a failure)
+  const [zapInvoice, setZapInvoice] = useState(null);
+  const sendZap = useCallback(async args => {
+    const r = await payZap(args);
+    if (!r.ok && r.invoice) {
+      setZapInvoice({ invoice: r.invoice, amountSats: args.amountSats, recipientPubkey: args.recipientPubkey });
+      return { ok: true, invoiceShown: true };
+    }
+    return r;
+  }, [payZap]);
   const { zapSettings, saveZapSettings } = useZapSettings();
   useAppSettingsSync({
     pubkey, signAndPublish,
@@ -2277,6 +2289,15 @@ export default function App() {
       )}
 
       <div className={`toast ${toast.show ? "show" : ""}`}>{toast.msg}</div>
+      {zapInvoice && (
+        <ZapInvoiceModal
+          key={zapInvoice.invoice}
+          invoice={zapInvoice.invoice}
+          amountSats={zapInvoice.amountSats}
+          recipientPubkey={zapInvoice.recipientPubkey}
+          onDismiss={() => setZapInvoice(null)}
+        />
+      )}
       <PublishStatusModal />
       <GlobalAudioPlayer />
     </>

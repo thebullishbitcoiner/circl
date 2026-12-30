@@ -27,6 +27,12 @@ async function fetchLnurlData(lnAddr) {
   return body;
 }
 
+// NIP-47 INSUFFICIENT_BALANCE, or a wallet that only says so in its message
+function isInsufficientBalance(e) {
+  if (e?.code === "INSUFFICIENT_BALANCE") return true;
+  return /insufficient|not enough (funds|balance|sats)|balance (is )?too low|no route.*balance/i.test(e?.message || "");
+}
+
 export default function useZap(wallet) {
   const sendZap = useCallback(async ({ amountSats, recipientLnAddr, recipientPubkey, eventId, eventKind = 1, aTag = null, extraRelays = [], msg = "", pollOption = null }) => {
     if (!wallet?.nwc_uri) return { ok: false, reason: "no_wallet" };
@@ -92,7 +98,14 @@ export default function useZap(wallet) {
       }
 
       client = new NWCClient({ nostrWalletConnectUrl: wallet.nwc_uri });
-      const result = await client.payInvoice({ invoice: pr });
+      let result;
+      try {
+        result = await client.payInvoice({ invoice: pr });
+      } catch (e) {
+        // Wallet can't cover it: hand the invoice back so it can be paid elsewhere
+        if (isInsufficientBalance(e)) return { ok: false, reason: "insufficient_balance", invoice: pr };
+        throw e;
+      }
 
       // Derive payment hash from preimage (guaranteed correct); fall back to invoice decode
       let paymentHash = null;
