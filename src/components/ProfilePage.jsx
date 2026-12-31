@@ -718,8 +718,13 @@ export default function ProfilePage({
       if (cancelled) return;
       const valid = resolved.filter(Boolean);
       setPinnedEvents(valid);
-      // Write resolved events back so next visit is instant
-      if (valid.length) writePinnedCache(pubkey, activePinnedIds, cached?.created_at ?? 0, valid);
+      // Write resolved events back so next visit is instant. Only the events: the
+      // id list stays whatever the last real pin-list event said (what's shown
+      // here may be an optimistic change that never got published).
+      if (valid.length) {
+        const cur = readPinnedCache(pubkey);
+        if (cur) writePinnedCache(pubkey, cur.items, cur.created_at, valid);
+      }
     })();
     return () => { cancelled = true; };
   }, [activePinnedIds, pubkey]);

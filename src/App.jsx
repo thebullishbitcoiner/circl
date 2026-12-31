@@ -251,9 +251,13 @@ export default function App() {
   const { emojis: customEmojis, sets: customEmojiSets, allCustomEmojis, addEmoji, removeEmoji, addSet: addEmojiSet, removeSet: removeEmojiSet, loading: customEmojiLoading } = useCustomEmojiList({ pubkey, signAndPublish });
   const { servers: blossomServers, saveServers: saveBlossomServers } = useBlossomServers({ pubkey, signAndPublish });
   const bookmarkLocalPool = useMemo(() => [...events, ...notificationEvents], [events, notificationEvents]);
+  // Bumped on opening the Bookmarks tab (or pulling to refresh) while some
+  // bookmarks couldn't be loaded, so they get another try
+  const [bookmarkRetryKey, setBookmarkRetryKey] = useState(0);
   const { events: bookmarkFeedEvents, unresolved: unresolvedBookmarks, loading: bookmarkFeedLoading } = useBookmarkedEvents({
     bookmarkTags: bookmarkItems,
     localEvents: bookmarkLocalPool,
+    retryKey: bookmarkRetryKey,
   });
 
   const mergedFeedMap = useMemo(() => {
@@ -356,6 +360,13 @@ export default function App() {
   const contentSettings = useContentSettings();
 
   const [activeNav, setActiveNav] = useState("home");
+  const unresolvedBookmarksRef = useRef(unresolvedBookmarks);
+  unresolvedBookmarksRef.current = unresolvedBookmarks;
+  useEffect(() => {
+    if (activeNav === "bookmarks" && unresolvedBookmarksRef.current.some(u => u.reason === "not_found")) {
+      setBookmarkRetryKey(k => k + 1);
+    }
+  }, [activeNav]);
   const [profileScrollTrigger, setProfileScrollTrigger] = useState(0);
   const [lastNotifSeenAt, setLastNotifSeenAt] = useState(0);
   useEffect(() => {
@@ -645,8 +656,8 @@ export default function App() {
   const handleBookmark = async event => {
     try {
       const was = isBookmarked(event);
+      // (the hook applies the change to the latest list on relays and shows the result)
       await toggleBm(event);
-      if (!was) setBookmarkRefreshKey(k => k + 1);
       showToast(was ? "Removed from bookmarks" : "Saved to bookmarks");
     } catch (e) {
       showToast(e?.message || "Could not update bookmarks");
@@ -811,6 +822,7 @@ export default function App() {
     if (activeNav === "notifications") return refreshNotifs();
     if (activeNav === "bookmarks") {
       setBookmarkRefreshKey(k => k + 1);
+      setBookmarkRetryKey(k => k + 1);
       return new Promise(r => setTimeout(r, 900));
     }
     if (activeNav === "zaps") return refreshWallet();
@@ -1174,7 +1186,7 @@ export default function App() {
                 style={activeNav === "search" ? { display: "none" } : undefined}>
                 {(activeNav === "home" || activeNav === "bookmarks") && (
                   (activeNav === "home" && isLoading && events.length === 0) ||
-                  (activeNav === "bookmarks" && bookmarkFeedLoading && bookmarkFeedEvents.length > 0)
+                  (activeNav === "bookmarks" && bookmarkFeedLoading && bookmarkFeedEvents.length === 0 && bookmarkItems.length > 0)
                     ? [0, 1, 2, 3].map(i => <SkelCard key={i} />)
                     : displayEvs.length === 0
                       ? (
