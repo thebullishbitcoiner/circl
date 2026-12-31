@@ -598,6 +598,15 @@ export default function App() {
     toastRef.current = setTimeout(() => setToast(t => ({ ...t, show: false })), 2200);
   };
 
+  const handleFollow = async pk => {
+    try { await followPk(pk); }
+    catch (e) { showToast(e?.message || "Could not update follow list"); }
+  };
+  const handleUnfollow = async pk => {
+    try { await unfollowPk(pk); }
+    catch (e) { showToast(e?.message || "Could not update follow list"); }
+  };
+
   const handleOpenNotification = async ev => {
     if (ev.kind === 3 || ev.kind === UNFOLLOW_KIND) {
       handleOpenProfile(ev.pubkey);
@@ -1447,8 +1456,8 @@ export default function App() {
                           onDismissModal={() => setPanelModal(null)}
                           resolveEventById={resolveEventById}
                           onOpenCircle={handleOpenCircle}
-                          onFollow={followPk}
-                          onUnfollow={unfollowPk}
+                          onFollow={handleFollow}
+                          onUnfollow={handleUnfollow}
                           onOpenPollVotes={handleOpenPollVotes}
                           onOpenArticle={handleOpenArticle}
                           onOpenStream={setOpenStreamEvent}
@@ -1567,8 +1576,8 @@ export default function App() {
                         onBack={handleBack}
                         myPubkey={pubkey}
                         myFollows={follows}
-                        onFollow={followPk}
-                        onUnfollow={unfollowPk}
+                        onFollow={handleFollow}
+                        onUnfollow={handleUnfollow}
                         isOwnCircle={isOwnCircle}
                       />
                     );
@@ -2028,8 +2037,8 @@ export default function App() {
                         onBack={handleBack}
                         myPubkey={pubkey}
                         myFollows={follows}
-                        onFollow={followPk}
-                        onUnfollow={unfollowPk}
+                        onFollow={handleFollow}
+                        onUnfollow={handleUnfollow}
                       />
                     );
                   }

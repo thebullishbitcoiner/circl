@@ -11,7 +11,7 @@ import { DEFAULT_RELAYS } from "../constants.js";
 // published) and nothing else.
 //
 // Refuses (throws) rather than guess when it can't be sure:
-//   • no relay answered at all, and nothing is known locally;
+//   • no relay answered at all;
 //   • this device has seen a newer list (knownCreatedAt) than any relay returned,
 //     meaning the real latest list is somewhere we can't currently reach.
 export async function fetchLatestList(kind, pubkey, { knownCreatedAt = 0, timeoutMs = 6000 } = {}) {
@@ -37,7 +37,9 @@ export async function fetchLatestList(kind, pubkey, { knownCreatedAt = 0, timeou
   })));
 
   if (newest) eventStore.add(newest);
-  if (!newest && !answered) {
+  // Even with a copy in memory, no answer means a newer list may be out there
+  // (and the publish would most likely not get through either).
+  if (!answered) {
     throw new Error("Couldn't reach your relays to load your current list. Please try again.");
   }
   if (knownCreatedAt && (newest?.created_at ?? 0) < knownCreatedAt) {
