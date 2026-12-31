@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { isHexPubkey, normPubkey, hasNip44, hasNip04, decryptListContent } from "../utils.js";
 import { pool, eventStore, relayUrls$ } from "../nostr.js";
+import { fetchLatestList, createQueue } from "./listSync.js";
 
 const MUTE_LIST_KIND = 10000;
 const CACHE_KEY = "circl_mutes";
@@ -43,6 +44,64 @@ function mergeUniq(a, b) {
   return out;
 }
 
+function combine(publicTags, privateTags) {
+  const pub = parseMuteTags(publicTags || []);
+  const priv = parseMuteTags(privateTags || []);
+  return {
+    pubkeys: mergeUniq(priv.pubkeys, pub.pubkeys),
+    hashtags: mergeUniq(priv.hashtags, pub.hashtags),
+    words: mergeUniq(priv.words, pub.words),
+    threads: mergeUniq(priv.threads, pub.threads),
+  };
+}
+
+// Identity of a mute entry, matched the same way the list is displayed
+// (hashtags/words case-insensitive, pubkeys normalised), so unmuting "bitcoin"
+// also removes a "Bitcoin" entry another client stored.
+function muteKey(tag) {
+  if (!Array.isArray(tag) || typeof tag[0] !== "string" || typeof tag[1] !== "string") return null;
+  const [type, v] = tag;
+  if (type === "p") return `p:${normPubkey(v)}`;
+  if (type === "t") return `t:${v.toLowerCase().replace(/^#/, "")}`;
+  if (type === "word") return `word:${v.toLowerCase()}`;
+  if (type === "e") return `e:${v.toLowerCase()}`;
+  return `${type}:${v}`;
+}
+
+// Decrypts a mute list's private entries, retrying (a signer can be slow to
+// inject on mobile, or transiently fail). Returns an array of tags ([] when the
+// list has no private part), or null if it couldn't be read. The legacy Circl
+// format (an array of pubkey strings) is converted to p tags.
+async function decryptMuteTags(ev, isCancelled = () => false) {
+  const content = (ev?.content || "").trim();
+  if (!content) return [];
+  if (!hasNip44() && !hasNip04()) {
+    for (let i = 0; i < 6 && !hasNip44() && !hasNip04(); i++) {
+      await new Promise(r => setTimeout(r, 500));
+      if (isCancelled()) return null;
+    }
+  }
+  if (!hasNip44() && !hasNip04()) return null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) await new Promise(r => setTimeout(r, 700 * attempt));
+    if (isCancelled()) return null;
+    const plain = await decryptListContent(ev.pubkey, content);
+    if (plain) {
+      try {
+        const parsed = JSON.parse(plain);
+        if (!Array.isArray(parsed)) return null;
+        const out = [];
+        for (const x of parsed) {
+          if (Array.isArray(x)) out.push(x);
+          else if (typeof x === "string" && isHexPubkey(normPubkey(x))) out.push(["p", normPubkey(x)]);
+        }
+        return out;
+      } catch { return null; }
+    }
+  }
+  return null;
+}
+
 export default function useMutes({ pubkey, signAndPublish } = {}) {
   const cached0 = readCache(normPubkey(pubkey));
 
@@ -62,142 +121,97 @@ export default function useMutes({ pubkey, signAndPublish } = {}) {
   useEffect(() => { wordsRef.current = words; }, [words]);
   useEffect(() => { threadsRef.current = threads; }, [threads]);
 
-  const unreadableRef = useRef(false);
-  const settledRef = useRef(!!cached0);
+  // created_at of the newest list this device has applied (relay or own publish).
+  // A write refuses to go ahead if relays only return something older.
+  const knownRef = useRef(cached0?.created_at ?? 0);
+  const queueRef = useRef(null);
+  if (!queueRef.current) queueRef.current = createQueue();
+
+  const applyState = useCallback(r => {
+    setMutes(r.pubkeys); mutesRef.current = r.pubkeys;
+    setHashtags(r.hashtags); hashtagsRef.current = r.hashtags;
+    setWords(r.words); wordsRef.current = r.words;
+    setThreads(r.threads); threadsRef.current = r.threads;
+  }, []);
 
   useEffect(() => {
     const pk = normPubkey(pubkey);
     if (!isHexPubkey(pk)) {
-      setMutes([]); setHashtags([]); setWords([]); setThreads([]);
-      unreadableRef.current = false;
+      applyState({ pubkeys: [], hashtags: [], words: [], threads: [] });
+      knownRef.current = 0;
       return;
     }
 
     let cancelled = false;
     let generation = 0;
-    unreadableRef.current = false;
 
     const cached = readCache(pk);
     if (cached) {
-      setMutes(cached.pubkeys ?? []);
-      setHashtags(cached.hashtags ?? []);
-      setWords(cached.words ?? []);
-      setThreads(cached.threads ?? []);
+      applyState({
+        pubkeys: cached.pubkeys ?? [], hashtags: cached.hashtags ?? [],
+        words: cached.words ?? [], threads: cached.threads ?? [],
+      });
     } else {
-      setMutes([]); setHashtags([]); setWords([]); setThreads([]);
+      applyState({ pubkeys: [], hashtags: [], words: [], threads: [] });
       setMuteEvent(null);
     }
 
     let latestEvent = null;
-    let knownCreatedAt = cached?.created_at ?? 0;
+    knownRef.current = cached?.created_at ?? 0;
     let processTimer = null;
     let bgRetryCount = 0;
+    let loaded = !!cached;
 
     const process = async () => {
       if (cancelled || !latestEvent) return;
       const gen = ++generation;
       const ev = latestEvent;
+      if (ev.created_at <= knownRef.current) return;
 
-      let decryptFailed = false;
-      const content = (ev.content || "").trim();
-
-      if (content && !hasNip44() && !hasNip04()) {
-        for (let i = 0; i < 6; i++) {
-          await new Promise(r => setTimeout(r, 500));
-          if (cancelled || hasNip44() || hasNip04()) break;
-        }
-      }
+      const privateTags = await decryptMuteTags(ev, () => cancelled || generation !== gen);
       if (cancelled || generation !== gen) return;
-
-      let privateTags = [];
-      if (content && (hasNip44() || hasNip04())) {
-        const plain = await decryptListContent(ev.pubkey, content);
-        if (plain) {
-          try {
-            const parsed = JSON.parse(plain);
-            if (Array.isArray(parsed)) {
-              if (parsed.length > 0 && Array.isArray(parsed[0])) {
-                // NIP-51 standard: array of tag arrays [["p","..."], ["t","nostr"], ...]
-                privateTags = parsed;
-              } else {
-                // Legacy Circl format: array of pubkey strings ["pk1", "pk2", ...]
-                privateTags = parsed
-                  .filter(p => typeof p === "string" && isHexPubkey(normPubkey(p)))
-                  .map(p => ["p", normPubkey(p)]);
-              }
-            }
-          } catch { decryptFailed = true; }
+      if (!privateTags) {
+        // Keep whatever's showing rather than clobbering it, and self-heal with a
+        // couple of delayed retries. Writes don't depend on this: they re-fetch
+        // and decrypt the list themselves, and refuse if they can't.
+        if (bgRetryCount < 2) {
+          bgRetryCount++;
+          setTimeout(() => { if (!cancelled) process(); }, 5000);
         } else {
-          decryptFailed = true;
-        }
-      } else if (content) {
-        decryptFailed = true;
-      }
-
-      if (!cancelled && generation === gen) {
-        if (decryptFailed) {
-          // Signer may still be warming up (common on mobile, where nip44
-          // injection is often slower than the wait above) — don't
-          // permanently flag the list as unreadable (which blocks
-          // mute/unmute) on the first failure. Self-heal with a couple of
-          // delayed background retries first, same as useBookmarks.js.
-          settledRef.current = true;
-          if (bgRetryCount < 2) {
-            bgRetryCount++;
-            setTimeout(() => { if (!cancelled) process(); }, 5000);
-            return;
-          }
-          unreadableRef.current = true;
           setMuteEvent(ev);
-          return;
         }
-
-        unreadableRef.current = false;
-        const pub = parseMuteTags(ev.tags || []);
-        const priv = parseMuteTags(privateTags);
-        const result = {
-          pubkeys: mergeUniq(priv.pubkeys, pub.pubkeys),
-          hashtags: mergeUniq(priv.hashtags, pub.hashtags),
-          words: mergeUniq(priv.words, pub.words),
-          threads: mergeUniq(priv.threads, pub.threads),
-        };
-        setMutes(result.pubkeys); mutesRef.current = result.pubkeys;
-        setHashtags(result.hashtags); hashtagsRef.current = result.hashtags;
-        setWords(result.words); wordsRef.current = result.words;
-        setThreads(result.threads); threadsRef.current = result.threads;
-        writeCache(pk, result, ev.created_at);
-        knownCreatedAt = ev.created_at;
-        setMuteEvent(ev);
-        settledRef.current = true;
+        return;
       }
+      if (ev.created_at <= knownRef.current) return;
+
+      const result = combine(ev.tags, privateTags);
+      applyState(result);
+      writeCache(pk, result, ev.created_at);
+      knownRef.current = ev.created_at;
+      loaded = true;
+      setMuteEvent(ev);
     };
 
     const sub = pool.group(relayUrls$, false).subscription([{ kinds: [MUTE_LIST_KIND], authors: [pk] }]).subscribe({
       next: raw => {
         if (raw.kind !== MUTE_LIST_KIND) return;
         eventStore.add(raw);
-        if (!cancelled && raw.created_at > Math.max(knownCreatedAt, latestEvent?.created_at ?? 0)) {
+        if (!cancelled && raw.created_at > Math.max(knownRef.current, latestEvent?.created_at ?? 0)) {
           latestEvent = raw;
           clearTimeout(processTimer);
           processTimer = setTimeout(process, 300);
         }
       },
+      // Only show empty on a subscription error if we never got a real answer at
+      // all — a relay disconnecting after delivering the list must not clobber it.
       error: () => {
-        // Only show empty on a subscription error if we never got a real
-        // answer at all — a relay disconnecting *after* successfully
-        // delivering the list (normal for a long-lived subscription) must
-        // not clobber data that's already loaded and showing.
-        if (!cancelled && !cached && !settledRef.current) { setMutes([]); setHashtags([]); setWords([]); setThreads([]); }
+        if (!cancelled && !loaded) applyState({ pubkeys: [], hashtags: [], words: [], threads: [] });
       },
     });
 
     const cutoffTimer = setTimeout(() => {
       sub.unsubscribe();
-      settledRef.current = true;
-      // Only reprocess if the current latestEvent hasn't already been
-      // successfully applied — otherwise this redundantly re-decrypts and
-      // re-emits new (but content-identical) state arrays for no reason.
-      if (!latestEvent || latestEvent.created_at !== knownCreatedAt) process();
+      if (latestEvent && latestEvent.created_at > knownRef.current) process();
     }, 8000);
 
     return () => {
@@ -206,77 +220,111 @@ export default function useMutes({ pubkey, signAndPublish } = {}) {
       clearTimeout(cutoffTimer);
       sub.unsubscribe();
     };
-  }, [pubkey]);
+  }, [pubkey, applyState]);
 
-  const persistAll = useCallback(
-    async (pks, hts, wds, ths) => {
-      const pk = normPubkey(pubkey);
-      if (!signAndPublish || !isHexPubkey(pk)) throw new Error("Sign in to update mute list");
-      if (!hasNip44()) throw new Error("Your wallet does not support NIP-44 (update the extension)");
-      if (!settledRef.current) throw new Error("Mute list is still syncing from relays, please try again in a moment");
-      if (unreadableRef.current) throw new Error("Existing mute list was created by a different signer and cannot be safely modified");
-      const allTags = [
-        ...pks.map(p => ["p", p]),
-        ...hts.map(t => ["t", t]),
-        ...wds.map(w => ["word", w]),
-        ...ths.map(e => ["e", e]),
-      ];
-      const ciphertext = await window.nostr.nip44.encrypt(pk, JSON.stringify(allTags));
-      await signAndPublish({ kind: MUTE_LIST_KIND, content: ciphertext, tags: [] });
-    },
-    [signAndPublish, pubkey]
-  );
+  // Applies one change to the newest mute list on relays (never to a possibly
+  // stale local copy), then publishes. want: true → make sure `tag` is muted,
+  // false → make sure it isn't. Every other entry is kept exactly as found,
+  // including entry types circl doesn't use and extra fields. Existing public
+  // entries stay public; new ones go in the encrypted part.
+  const writeChange = useCallback((tag, want) => queueRef.current(async () => {
+    const pk = normPubkey(pubkey);
+    if (!signAndPublish || !isHexPubkey(pk)) throw new Error("Sign in to update mute list");
+    if (!hasNip44()) throw new Error("Your wallet does not support NIP-44 (update the extension)");
+    const k = muteKey(tag);
+    if (!k) return;
+
+    const latest = await fetchLatestList(MUTE_LIST_KIND, pk, { knownCreatedAt: knownRef.current });
+    let publicTags = [...(latest?.tags ?? [])];
+    let privateTags = [];
+    if ((latest?.content || "").trim()) {
+      const dec = await decryptMuteTags(latest);
+      if (!dec) throw new Error("Couldn't decrypt your mute list, so it wasn't changed. Please try again.");
+      privateTags = dec;
+    }
+
+    const has = publicTags.some(t => muteKey(t) === k) || privateTags.some(t => muteKey(t) === k);
+    if (want && !has) privateTags = [...privateTags, tag];
+    if (!want && has) {
+      publicTags = publicTags.filter(t => muteKey(t) !== k);
+      privateTags = privateTags.filter(t => muteKey(t) !== k);
+    }
+
+    let published = latest;
+    if (want !== has) {
+      const content = privateTags.length > 0
+        ? await window.nostr.nip44.encrypt(pk, JSON.stringify(privateTags))
+        : "";
+      published = await signAndPublish({ kind: MUTE_LIST_KIND, content, tags: publicTags });
+    }
+    const result = combine(publicTags, privateTags);
+    applyState(result);
+    if (published?.created_at) {
+      knownRef.current = Math.max(knownRef.current, published.created_at);
+      writeCache(pk, result, published.created_at);
+      setMuteEvent(published);
+    }
+  }), [signAndPublish, pubkey, applyState]);
+
+  // Optimistic UI, then the real read-modify-write; on failure show the list as it was
+  const applyChange = useCallback(async (tag, want) => {
+    const refs = { p: [mutesRef, setMutes], t: [hashtagsRef, setHashtags], word: [wordsRef, setWords], e: [threadsRef, setThreads] };
+    const [ref, set] = refs[tag[0]];
+    const prev = ref.current;
+    const v = tag[1];
+    if (want === prev.includes(v)) return;
+    const optimistic = want ? [...prev, v] : prev.filter(x => x !== v);
+    ref.current = optimistic; set(optimistic);
+    try { await writeChange(tag, want); }
+    catch (e) { ref.current = prev; set(prev); throw e; }
+  }, [writeChange]);
 
   const mute = useCallback(async targetPk => {
     const norm = normPubkey(targetPk);
     if (!isHexPubkey(norm)) return;
-    const prev = mutesRef.current;
-    if (prev.includes(norm)) return;
-    const next = [...prev, norm];
-    mutesRef.current = next; setMutes(next);
-    try { await persistAll(next, hashtagsRef.current, wordsRef.current, threadsRef.current); }
-    catch (e) { mutesRef.current = prev; setMutes(prev); throw e; }
-  }, [persistAll]);
+    await applyChange(["p", norm], true);
+  }, [applyChange]);
 
   const unmute = useCallback(async targetPk => {
     const norm = normPubkey(targetPk);
     if (!isHexPubkey(norm)) return;
-    const prev = mutesRef.current;
-    const next = prev.filter(p => p !== norm);
-    if (next.length === prev.length) return;
-    mutesRef.current = next; setMutes(next);
-    try { await persistAll(next, hashtagsRef.current, wordsRef.current, threadsRef.current); }
-    catch (e) { mutesRef.current = prev; setMutes(prev); throw e; }
-  }, [persistAll]);
+    await applyChange(["p", norm], false);
+  }, [applyChange]);
+
+  const muteHashtag = useCallback(async tag => {
+    const norm = tag.toLowerCase().replace(/^#/, "");
+    if (!norm) return;
+    await applyChange(["t", norm], true);
+  }, [applyChange]);
 
   const unmuteHashtag = useCallback(async hashtag => {
     const norm = hashtag.toLowerCase().replace(/^#/, "");
-    const prev = hashtagsRef.current;
-    const next = prev.filter(h => h !== norm);
-    if (next.length === prev.length) return;
-    hashtagsRef.current = next; setHashtags(next);
-    try { await persistAll(mutesRef.current, next, wordsRef.current, threadsRef.current); }
-    catch (e) { hashtagsRef.current = prev; setHashtags(prev); throw e; }
-  }, [persistAll]);
+    if (!norm) return;
+    await applyChange(["t", norm], false);
+  }, [applyChange]);
+
+  const muteWord = useCallback(async word => {
+    const norm = word.toLowerCase().trim();
+    if (!norm) return;
+    await applyChange(["word", norm], true);
+  }, [applyChange]);
 
   const unmuteWord = useCallback(async word => {
     const norm = word.toLowerCase().trim();
-    const prev = wordsRef.current;
-    const next = prev.filter(w => w !== norm);
-    if (next.length === prev.length) return;
-    wordsRef.current = next; setWords(next);
-    try { await persistAll(mutesRef.current, hashtagsRef.current, next, threadsRef.current); }
-    catch (e) { wordsRef.current = prev; setWords(prev); throw e; }
-  }, [persistAll]);
+    if (!norm) return;
+    await applyChange(["word", norm], false);
+  }, [applyChange]);
+
+  const muteThread = useCallback(async eventId => {
+    const norm = (eventId || "").toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(norm)) throw new Error("Invalid thread id");
+    await applyChange(["e", norm], true);
+  }, [applyChange]);
 
   const unmuteThread = useCallback(async eventId => {
-    const prev = threadsRef.current;
-    const next = prev.filter(t => t !== eventId);
-    if (next.length === prev.length) return;
-    threadsRef.current = next; setThreads(next);
-    try { await persistAll(mutesRef.current, hashtagsRef.current, wordsRef.current, next); }
-    catch (e) { threadsRef.current = prev; setThreads(prev); throw e; }
-  }, [persistAll]);
+    if (!eventId) return;
+    await applyChange(["e", eventId], false);
+  }, [applyChange]);
 
   const isMuted = useCallback(
     targetPk => {
@@ -324,39 +372,6 @@ export default function useMutes({ pubkey, signAndPublish } = {}) {
     },
     [mute, unmute]
   );
-
-  const muteHashtag = useCallback(async tag => {
-    const norm = tag.toLowerCase().replace(/^#/, "");
-    if (!norm) return;
-    const prev = hashtagsRef.current;
-    if (prev.includes(norm)) return;
-    const next = [...prev, norm];
-    hashtagsRef.current = next; setHashtags(next);
-    try { await persistAll(mutesRef.current, next, wordsRef.current, threadsRef.current); }
-    catch (e) { hashtagsRef.current = prev; setHashtags(prev); throw e; }
-  }, [persistAll]);
-
-  const muteThread = useCallback(async eventId => {
-    const norm = (eventId || "").toLowerCase();
-    if (!/^[0-9a-f]{64}$/.test(norm)) throw new Error("Invalid thread id");
-    const prev = threadsRef.current;
-    if (prev.includes(norm)) return;
-    const next = [...prev, norm];
-    threadsRef.current = next; setThreads(next);
-    try { await persistAll(mutesRef.current, hashtagsRef.current, wordsRef.current, next); }
-    catch (e) { threadsRef.current = prev; setThreads(prev); throw e; }
-  }, [persistAll]);
-
-  const muteWord = useCallback(async word => {
-    const norm = word.toLowerCase().trim();
-    if (!norm) return;
-    const prev = wordsRef.current;
-    if (prev.includes(norm)) return;
-    const next = [...prev, norm];
-    wordsRef.current = next; setWords(next);
-    try { await persistAll(mutesRef.current, hashtagsRef.current, next, threadsRef.current); }
-    catch (e) { wordsRef.current = prev; setWords(prev); throw e; }
-  }, [persistAll]);
 
   return {
     mutes, hashtags, words, threads,

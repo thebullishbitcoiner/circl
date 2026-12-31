@@ -68,6 +68,20 @@ class ResilientConnectSigner extends NostrConnectSigner {
   /** request id → { encrypted, kind } for requests still waiting on a reply */
   inflight = new Map();
 
+  // The base class unwraps any plaintext shaped like '["…"]' and returns only
+  // its first element (a workaround for some old signer). That truncates real
+  // data whose plaintext is a JSON array of strings, e.g. the legacy circl mute
+  // list (an array of pubkeys) comes back as just the first pubkey. Return the
+  // signer's reply as-is.
+  async nip04Decrypt(pubkey, ciphertext) {
+    await this.requireConnection();
+    return this.makeRequest("nip04_decrypt", [pubkey, ciphertext]);
+  }
+  async nip44Decrypt(pubkey, ciphertext) {
+    await this.requireConnection();
+    return this.makeRequest("nip44_decrypt", [pubkey, ciphertext]);
+  }
+
   // Replaces NostrConnectSigner.makeRequest: same wire format, but remembers
   // the request so it can be re-sent, and never blocks on a dead relay.
   async makeRequest(method, params, kind = 24133) {
