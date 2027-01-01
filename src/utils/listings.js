@@ -199,3 +199,40 @@ export async function saveListing(publishEvent, pubkey, original, { tags, conten
   }
   return saved;
 }
+
+// ── BTC exchange rates (for comparing prices across currencies) ──────────────
+let ratesPromise = null;
+/** BTC price per fiat unit, e.g. { USD: 97000, EUR: 90000 }. Fetched once per session; {} if unavailable. */
+export function getBtcRates() {
+  if (!ratesPromise) {
+    ratesPromise = fetch("https://mempool.space/api/v1/prices", { signal: AbortSignal.timeout(6000) })
+      .then(r => (r.ok ? r.json() : {}))
+      .then(d => {
+        const out = {};
+        for (const [k, v] of Object.entries(d || {})) if (/^[A-Z]{3}$/.test(k) && Number(v) > 0) out[k] = Number(v);
+        return out;
+      })
+      .catch(() => { ratesPromise = null; return {}; });
+  }
+  return ratesPromise;
+}
+
+/** A listing price in sats, or null when it has no price or the currency can't be converted. */
+export function priceInSats(price, rates = {}) {
+  if (!price) return null;
+  const n = Number(price.amount);
+  if (!String(price.amount).trim() || !Number.isFinite(n)) return null;
+  const cur = (price.currency || "").trim();
+  if (isSatCurrency(cur)) return cur.toLowerCase().startsWith("m") ? n / 1000 : n;
+  const up = cur.toUpperCase();
+  if (up === "BTC") return n * 1e8;
+  const rate = rates[up];
+  return rate ? (n / rate) * 1e8 : null;
+}
+
+/** "bitcoin" for sats/BTC prices, "fiat" for anything else, "" when there's no price. */
+export function priceKind(price) {
+  if (!price || !String(price.amount).trim()) return "";
+  const cur = (price.currency || "").trim();
+  return isSatCurrency(cur) || cur.toUpperCase() === "BTC" ? "bitcoin" : "fiat";
+}
