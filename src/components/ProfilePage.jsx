@@ -35,6 +35,7 @@ import { useIsInnerCircl, useInnerCirclBadgeYear } from "../hooks/useInnerCirclB
 import ListingDetail from "./ListingDetail.jsx";
 import VoiceMessageRow from "./VoiceMessageRow.jsx";
 import CreateListingSheet from "./CreateListingSheet.jsx";
+import { LISTING_KIND, DRAFT_WRAP_KIND, listingAddress, parseListing, openListingDraft } from "../utils/listings.js";
 import CreateBadgeSheet from "./CreateBadgeSheet.jsx";
 import { EmojiSetCard } from "./EmojiSet.jsx";
 import EmojiSetComposeSheet from "./EmojiSetComposeSheet.jsx";
@@ -218,6 +219,8 @@ export default function ProfilePage({
   const [mediaExhausted, setMediaExhausted] = useState(false);
   const [listingsLoading,  setListingsLoading]  = useState(true);
   const [listingEvents,    setListingEvents]    = useState([]);
+  // Own private (NIP-37) listing drafts: wrap d → { created_at, ev } (ev null once deleted)
+  const [listingDrafts,    setListingDrafts]    = useState({});
   const [listingsSearch,   setListingsSearch]   = useState("");
   const [createListingOpen, setCreateListingOpen] = useState(false);
   const [selectedListing,  setSelectedListing]  = useState(null);
@@ -359,6 +362,7 @@ export default function ProfilePage({
     setPinnedEvents([]);
     setListingsLoading(true);
     setListingEvents([]);
+    setListingDrafts({});
     setListingsSearch("");
     setCreateListingOpen(false);
     setSelectedListing(null);
@@ -884,6 +888,26 @@ export default function ProfilePage({
     });
     subs.push(listingsSub);
 
+    if (isOwn) {
+      const draftsSub = req([{ kinds: [DRAFT_WRAP_KIND], authors: [pubkey], "#k": [String(LISTING_KIND)] }]).subscribe({
+        next: async raw => {
+          if (cancelled || raw.pubkey !== pubkey) return;
+          const d = raw.tags?.find(t => t[0] === "d")?.[1];
+          if (!d) return;
+          let newest = false;
+          setListingDrafts(prev => {
+            if ((prev[d]?.created_at ?? -1) >= raw.created_at) return prev;
+            newest = true;
+            return { ...prev, [d]: { created_at: raw.created_at, ev: prev[d]?.ev ?? null } };
+          });
+          const opened = raw.content ? await openListingDraft(raw) : null;
+          if (cancelled || (!newest && raw.content)) return;
+          setListingDrafts(prev => prev[d]?.created_at === raw.created_at ? { ...prev, [d]: { created_at: raw.created_at, ev: opened } } : prev);
+        },
+      });
+      subs.push(draftsSub);
+    }
+
     const deletionSub = req([{ kinds: [5], authors: [pubkey], limit: 500 }]).subscribe({
       next: raw => {
         if (cancelled) return;
@@ -989,17 +1013,37 @@ export default function ProfilePage({
     [mergedEvents, pubkey, deletedIds]
   );
 
-  const listings = useMemo(
-    () => listingEvents
-      .filter(e => {
-        if (deletedIds.has(e.id)) return false;
-        const d = e.tags?.find(t => t[0] === "d")?.[1] ?? "";
-        if (deletedAddrs.has(`${e.kind}:${e.pubkey}:${d}`)) return false;
-        return true;
-      })
-      .sort((a, b) => b.created_at - a.created_at),
-    [listingEvents, deletedIds, deletedAddrs]
-  );
+  const listings = useMemo(() => {
+    // One entry per listing address (relays may still hold older versions)
+    const newest = new Map();
+    for (const e of listingEvents) {
+      if (deletedIds.has(e.id)) continue;
+      const addr = listingAddress(e);
+      if (deletedAddrs.has(addr)) continue;
+      if (!isOwn && parseListing(e).isHidden) continue;
+      const cur = newest.get(addr);
+      if (!cur || e.created_at > cur.created_at) newest.set(addr, e);
+    }
+    const drafts = Object.values(listingDrafts).map(x => x.ev).filter(Boolean);
+    return [...drafts, ...newest.values()].sort((a, b) => b.created_at - a.created_at);
+  }, [listingEvents, listingDrafts, deletedIds, deletedAddrs, isOwn]);
+
+  // Reflects a save/delete from the listing editor without waiting for relays
+  const applyListingChange = (removed, added) => {
+    const wrapD = ev => ev?._wrap?.tags?.find(t => t[0] === "d")?.[1];
+    if (removed?._draft) {
+      const d = wrapD(removed);
+      setListingDrafts(prev => ({ ...prev, [d]: { created_at: Math.floor(Date.now() / 1000), ev: null } }));
+    } else if (removed) {
+      setListingEvents(prev => prev.filter(ev => listingAddress(ev) !== listingAddress(removed)));
+    }
+    if (added?._draft) {
+      const d = wrapD(added);
+      setListingDrafts(prev => ({ ...prev, [d]: { created_at: added.created_at, ev: added } }));
+    } else if (added) {
+      setListingEvents(prev => [added, ...prev.filter(ev => ev.id !== added.id)]);
+    }
+  };
 
   useEffect(() => { topLevelLenRef.current  = topLevel.length;  }, [topLevel.length]);
   useEffect(() => { repliesLenRef.current   = replies.length;   }, [replies.length]);
@@ -1659,8 +1703,8 @@ export default function ProfilePage({
               blossomServers={blossomServers}
               onOpenProfile={onOpenProfile}
               publishEvent={publishEvent}
-              onDelete={id => { setListingEvents(prev => prev.filter(ev => ev.id !== id)); setSelectedListing(null); }}
-              onUpdated={(oldId, newEv) => { setListingEvents(prev => prev.map(ev => ev.id === oldId ? newEv : ev)); setSelectedListing(null); }}
+              onDelete={ev => { applyListingChange(ev, null); setSelectedListing(null); }}
+              onUpdated={(original, saved) => { applyListingChange(original, saved); setSelectedListing(null); }}
               onBack={() => setSelectedListing(null)}
             />
           ) : (
@@ -1711,11 +1755,6 @@ export default function ProfilePage({
                       <ListingCard
                         key={e.id}
                         event={e}
-                        profiles={profiles}
-                        myPubkey={myPubkey}
-                        blossomServers={blossomServers}
-                        onOpenProfile={onOpenProfile}
-                        publishEvent={publishEvent}
                         onSelect={setSelectedListing}
                         delay={0}
                       />
@@ -1728,7 +1767,7 @@ export default function ProfilePage({
                   publishEvent={publishEvent}
                   myPubkey={myPubkey}
                   blossomServers={blossomServers}
-                  onCreated={ev => setListingEvents(prev => prev.some(e => e.id === ev.id) ? prev : [ev, ...prev])}
+                  onCreated={ev => applyListingChange(null, ev)}
                   onDismiss={() => setCreateListingOpen(false)}
                 />
               )}

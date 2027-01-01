@@ -1,5 +1,8 @@
 import { useRef, useState } from "react";
 import { uploadFile } from "../utils/upload.js";
+import { readImageDim } from "../utils/listings.js";
+
+// images: [{ url, dim }] where dim is "WxH" (or "" if unknown)
 
 export default function ListingImageUpload({ images, onChange, myPubkey, blossomServers = [] }) {
   const fileRef = useRef(null);
@@ -13,10 +16,14 @@ export default function ListingImageUpload({ images, onChange, myPubkey, blossom
     const uploaded = [];
     const errors = [];
     for (const file of files) {
+      const local = URL.createObjectURL(file);
       try {
-        uploaded.push(await uploadFile(file, { blossomServers, myPubkey }));
+        const [url, dim] = await Promise.all([uploadFile(file, { blossomServers, myPubkey }), readImageDim(local)]);
+        uploaded.push({ url, dim });
       } catch (err) {
         errors.push(err.message);
+      } finally {
+        URL.revokeObjectURL(local);
       }
     }
     if (uploaded.length) onChange([...images, ...uploaded]);
@@ -34,7 +41,7 @@ export default function ListingImageUpload({ images, onChange, myPubkey, blossom
     <div>
       {images.length > 0 && (
         <div className="compose-previews" style={{ padding: 0, marginBottom: 8 }}>
-          {images.map((url, i) => (
+          {images.map(({ url }, i) => (
             <div key={`${url}-${i}`} className="compose-preview">
               <img src={url} alt="" style={{ height: 90, width: "auto", maxWidth: 160, objectFit: "cover" }} />
               <button type="button" className="compose-preview-remove" onClick={() => onChange(images.filter((_, idx) => idx !== i))}>✕</button>

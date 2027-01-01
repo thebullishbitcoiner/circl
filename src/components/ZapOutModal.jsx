@@ -1,3 +1,4 @@
+import { isSatCurrency } from "../utils/listings.js";
 import { useState, useEffect } from "react";
 import QRCode from "react-qr-code";
 import { makeZapRequest } from "nostr-tools/nip57";
@@ -64,8 +65,8 @@ export default function ZapOutModal({ event, sellerLnAddr, onClose }) {
     if (!priceAmt || isNaN(priceAmt)) return;
 
     const cur = (currency || "").toLowerCase();
-    if (cur === "sat" || cur === "sats") { setAmount(String(Math.round(priceAmt))); return; }
     if (cur === "msat" || cur === "msats") { setAmount(String(Math.round(priceAmt / 1000))); return; }
+    if (isSatCurrency(cur)) { setAmount(String(Math.round(priceAmt))); return; }
     if (cur === "btc") { setAmount(String(Math.round(priceAmt * 100_000_000))); return; }
     fetchBtcPrice(currency).then(btcPrice => {
       if (btcPrice) setAmount(String(Math.round((priceAmt / btcPrice) * 100_000_000)));

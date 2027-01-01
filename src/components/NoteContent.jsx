@@ -16,6 +16,7 @@ import { useNavigation } from "../context/NavigationContext.jsx";
 import useContentSettings from "../hooks/useContentSettings.js";
 import { EmojiSetCard } from "./EmojiSet.jsx";
 import MutedNoteGate from "./MutedNoteGate.jsx";
+import ListingEmbed from "./ListingEmbed.jsx";
 
 function ZapEmbed({ event, profiles, onOpenProfile }) {
   const [liveEvent, setLiveEvent]     = useState(null);
@@ -157,6 +158,10 @@ function decodeNaddr(naddr) {
 function EmbeddedEvent({ event, profiles, onOpenProfile }) {
   const { onOpenThread, onOpenCalendarEvent, onOpenPoll, onOpenGoal, onOpenArticle, onOpenEmojiSet } = useNavigation();
   if (!event) return null;
+
+  if (event.kind === 30402 || event.kind === 30403) {
+    return <ListingEmbed event={event} profiles={profiles} onOpenProfile={onOpenProfile} />;
+  }
 
   if (event.kind === 30030) {
     return (
@@ -317,7 +322,7 @@ function EmbeddedEventRef({ nevent }) {
 function EmbeddedNaddrRef({ naddr }) {
   const data = decodeNaddr(naddr);
   if (!data) return null;
-  const kindLabel = data.kind === 30023 ? "Article" : data.kind === 30030 ? "Emoji set" : `Kind ${data.kind}`;
+  const kindLabel = data.kind === 30023 ? "Article" : data.kind === 30030 ? "Emoji set" : data.kind === 30402 ? "Listing" : `Kind ${data.kind}`;
   return (
     <div className="note-embed note-embed-ref" role="presentation">
       <div className="note-embed-head">
@@ -593,24 +598,28 @@ export default function NoteContent({
     const refs = [...content.matchAll(/nostr:(naddr1[023456789acdefghjklmnpqrstuvwxyz]+)/ig)].map(m => m[1]);
     if (!refs.length) return;
     let cancelled = false;
+    const subs = [];
+    const requested = new Set();
     const connected = pool.relays.size > 0 ? [...pool.relays.keys()] : DEFAULT_RELAYS;
     for (const naddr of refs) {
-      if (resolvedNaddrRefs[naddr]) continue;
+      if (requested.has(naddr)) continue;
+      requested.add(naddr);
       const data = decodeNaddr(naddr);
       if (!data) continue;
       const filter = { kinds: [data.kind], authors: [data.pubkey], limit: 1 };
       if (data.identifier) filter["#d"] = [data.identifier];
       const relayUrls = data.relays?.length ? [...new Set([...data.relays, ...connected])] : connected;
-      pool.request(relayUrls, [filter]).subscribe({
+      subs.push(pool.request(relayUrls, [filter]).subscribe({
         next: ev => {
           if (cancelled || !ev?.id) return;
           eventStore.add(ev);
-          setResolvedNaddrRefs(prev => (prev[naddr] ? prev : { ...prev, [naddr]: ev }));
+          // Several relays may answer with different versions: keep the newest
+          setResolvedNaddrRefs(prev => (prev[naddr] && prev[naddr].created_at >= ev.created_at ? prev : { ...prev, [naddr]: ev }));
         },
-      });
+      }));
     }
-    return () => { cancelled = true; };
-  }, [content, resolvedNaddrRefs, allowEmbeds]);
+    return () => { cancelled = true; subs.forEach(x => x.unsubscribe()); };
+  }, [content, allowEmbeds]);
 
   // Collect all nevent/note1/naddr1 refs from text segments — rendered at the bottom,
   // outside the collapse and after media, so they never block text or images.
