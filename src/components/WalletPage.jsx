@@ -2,6 +2,7 @@ import { useCallback, useState, useEffect, useRef } from "react";
 import QRCode from "react-qr-code";
 import { NWCClient } from "@getalby/sdk/nwc";
 import Avatar from "./Avatar.jsx";
+import SpendView from "./SpendView.jsx";
 import { displayName, relativeTime, getZapReqFromCache } from "../utils.js";
 import { decodeInvoice } from "@getalby/lightning-tools";
 import { payWithNWC } from "../utils/nwcPay.js";
@@ -354,10 +355,11 @@ function ReceiveView({ nwcUri, lnAddress, onDismiss }) {
   );
 }
 
-export default function WalletPage({ wallet, walletLocked, balance, transactions, flow24h, hasMore, loadMore, loadingMore, loading, error, onRefresh, profiles, onOpenProfile, onOpenTransaction, sendZap }) {
+export default function WalletPage({ wallet, walletLocked, balance, transactions, flow24h, hasMore, loadMore, loadingMore, loading, error, onRefresh, profiles, onOpenProfile, onOpenTransaction, sendZap, follows, myPubkey, isMuted }) {
   const handleRefresh = useCallback(() => { if (!loading) onRefresh?.(); }, [loading, onRefresh]);
   const [sendOpen,    setSendOpen]    = useState(false);
   const [receiveOpen, setReceiveOpen] = useState(false);
+  const [spendOpen,   setSpendOpen]   = useState(false);
   const sentinelRef = useRef(null);
 
   useEffect(() => {
@@ -365,7 +367,7 @@ export default function WalletPage({ wallet, walletLocked, balance, transactions
     const observer = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) loadMore?.(); }, { threshold: 0.1 });
     observer.observe(sentinelRef.current);
     return () => observer.disconnect();
-  }, [hasMore, loadMore, sendOpen]);
+  }, [hasMore, loadMore, sendOpen, receiveOpen, spendOpen]);
 
   if (!wallet?.nwc_uri) {
     return (
@@ -414,6 +416,10 @@ export default function WalletPage({ wallet, walletLocked, balance, transactions
     );
   }
 
+  if (spendOpen) {
+    return <SpendView follows={follows} myPubkey={myPubkey} profiles={profiles} isMuted={isMuted} onOpenProfile={onOpenProfile} onDismiss={() => setSpendOpen(false)} />;
+  }
+
   if (receiveOpen) {
     return <ReceiveView nwcUri={wallet.nwc_uri} lnAddress={wallet.lightning_address} onDismiss={() => setReceiveOpen(false)} />;
   }
@@ -423,49 +429,50 @@ export default function WalletPage({ wallet, walletLocked, balance, transactions
     <div style={{ display: "flex", flexDirection: "column" }}>
 
       {/* Balance card */}
-      <div style={{ margin: "16px 16px 4px", padding: "24px 20px 20px", background: "var(--surface)", borderRadius: 16, border: "1px solid var(--border)", textAlign: "center", position: "relative" }}>
-        <button onClick={handleRefresh} style={{ position: "absolute", top: 14, right: 14, background: "none", border: "none", cursor: loading ? "default" : "pointer", color: "var(--text-muted)", padding: 4, display: "flex", borderRadius: 6 }}>
-          <RefreshIcon spinning={loading} />
-        </button>
-        <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-muted)", fontFamily: "'DM Sans',sans-serif", textTransform: "uppercase", letterSpacing: "0.06em" }}>Balance</span>
-        {error ? (
-          <div style={{ fontSize: 13, color: "#E05C8A", fontFamily: "'DM Sans',sans-serif", marginTop: 8 }}>{error}</div>
-        ) : (
-          <div style={{ marginTop: 6, display: "flex", justifyContent: "center" }}>
-            <span style={{ position: "relative", fontSize: 42, fontWeight: 700, color: "var(--text)", fontFamily: "'DM Sans',sans-serif", letterSpacing: "-0.02em", lineHeight: 1 }}>
-              {loading && balance === null ? "—" : fmtBalance(balance)}
-              <span style={{ position: "absolute", left: "calc(100% + 6px)", bottom: 6, fontSize: 13, fontWeight: 500, color: "var(--text-muted)", fontFamily: "'DM Sans',sans-serif", whiteSpace: "nowrap" }}>sats</span>
-            </span>
+      <div style={{ margin: "12px 16px 4px", padding: "12px 14px", background: "var(--surface)", borderRadius: 16, border: "1px solid var(--border)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted)", fontFamily: "'DM Sans',sans-serif", textTransform: "uppercase", letterSpacing: "0.06em" }}>Balance</div>
+            {error ? (
+              <div style={{ fontSize: 13, color: "#E05C8A", fontFamily: "'DM Sans',sans-serif", marginTop: 4 }}>{error}</div>
+            ) : (
+              <div style={{ marginTop: 4, display: "flex", alignItems: "baseline", gap: 5 }}>
+                <span style={{ fontSize: 28, fontWeight: 700, color: "var(--text)", fontFamily: "'DM Sans',sans-serif", letterSpacing: "-0.02em", lineHeight: 1 }}>
+                  {loading && balance === null ? "—" : fmtBalance(balance)}
+                </span>
+                <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-muted)", fontFamily: "'DM Sans',sans-serif" }}>sats</span>
+              </div>
+            )}
           </div>
-        )}
-        <div style={{ display: "flex", gap: 8, marginTop: 20 }}>
-          <button onClick={() => setSendOpen(true)} style={{ flex: 1, padding: "10px 0", background: "var(--primary)", color: "white", border: "none", borderRadius: 12, fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 500, cursor: "pointer" }}>
-            Send
+          <button onClick={handleRefresh} aria-label="Refresh" style={{ background: "none", border: "none", cursor: loading ? "default" : "pointer", color: "var(--text-muted)", padding: 4, display: "flex", borderRadius: 6, alignSelf: "flex-start" }}>
+            <RefreshIcon spinning={loading} />
           </button>
-          <button onClick={() => setReceiveOpen(true)} style={{ flex: 1, padding: "10px 0", background: "var(--surface2, var(--surface))", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 12, fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 500, cursor: "pointer" }}>
-            Receive
-          </button>
+        </div>
+        <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+          <button onClick={() => setSendOpen(true)} style={{ flex: 1, padding: "8px 0", background: "var(--primary)", color: "white", border: "none", borderRadius: 10, fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 500, cursor: "pointer" }}>Send</button>
+          <button onClick={() => setReceiveOpen(true)} style={{ flex: 1, padding: "8px 0", background: "var(--surface2, var(--surface))", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 10, fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 500, cursor: "pointer" }}>Receive</button>
+          <button onClick={() => setSpendOpen(true)} style={{ flex: 1, padding: "8px 0", background: "var(--surface2, var(--surface))", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 10, fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 500, cursor: "pointer" }}>Spend</button>
         </div>
       </div>
 
       {/* Satsflow widget */}
-      <div style={{ margin: "4px 16px 8px", padding: "16px 20px 14px", background: "var(--surface)", borderRadius: 16, border: "1px solid var(--border)", textAlign: "center" }}>
-        <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted)", fontFamily: "'DM Sans',sans-serif", textTransform: "uppercase", letterSpacing: "0.06em" }}>Satsflow · 24h</span>
-        <div style={{ marginTop: 8, display: "flex", alignItems: "baseline", justifyContent: "center", gap: 5 }}>
-          <span style={{ fontSize: 32, fontWeight: 700, color: flow.net >= 0 ? "#4CAF50" : "#E05C8A", fontFamily: "'DM Sans',sans-serif", letterSpacing: "-0.02em", lineHeight: 1 }}>
+      <div style={{ margin: "4px 16px 8px", padding: "10px 14px", background: "var(--surface)", borderRadius: 16, border: "1px solid var(--border)" }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+          <span style={{ flex: 1, fontSize: 11, fontWeight: 600, color: "var(--text-muted)", fontFamily: "'DM Sans',sans-serif", textTransform: "uppercase", letterSpacing: "0.06em" }}>Satsflow · 24h</span>
+          <span style={{ fontSize: 20, fontWeight: 700, color: flow.net >= 0 ? "#4CAF50" : "#E05C8A", fontFamily: "'DM Sans',sans-serif", letterSpacing: "-0.02em", lineHeight: 1 }}>
             {flow.net >= 0 ? "+" : "−"}{Math.abs(flow.net).toLocaleString("en-US").replace(/,/g, " ")}
           </span>
-          <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-muted)", fontFamily: "'DM Sans',sans-serif" }}>sats</span>
+          <span style={{ fontSize: 12, fontWeight: 500, color: "var(--text-muted)", fontFamily: "'DM Sans',sans-serif" }}>sats</span>
         </div>
-        <div style={{ marginTop: 12, display: "flex", justifyContent: "center", gap: 0, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+        <div style={{ marginTop: 8, display: "flex", borderTop: "1px solid var(--border)", paddingTop: 8 }}>
           {[
             { label: "In",   value: `+${flow.satsIn.toLocaleString("en-US").replace(/,/g, " ")}`,   color: "#4CAF50" },
             { label: "Out",  value: `−${flow.satsOut.toLocaleString("en-US").replace(/,/g, " ")}`,  color: "var(--text)" },
             { label: "Fees", value: `−${flow.feesPaid.toLocaleString("en-US").replace(/,/g, " ")}`, color: "var(--text-muted)" },
           ].map(({ label, value, color }, i, arr) => (
-            <div key={label} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2, borderRight: i < arr.length - 1 ? "1px solid var(--border)" : "none" }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color, fontFamily: "'DM Sans',sans-serif" }}>{value}</span>
+            <div key={label} style={{ flex: 1, display: "flex", alignItems: "baseline", justifyContent: "center", gap: 5, borderRight: i < arr.length - 1 ? "1px solid var(--border)" : "none" }}>
               <span style={{ fontSize: 10, color: "var(--text-muted)", fontFamily: "'DM Sans',sans-serif", textTransform: "uppercase", letterSpacing: "0.05em" }}>{label}</span>
+              <span style={{ fontSize: 12, fontWeight: 600, color, fontFamily: "'DM Sans',sans-serif" }}>{value}</span>
             </div>
           ))}
         </div>

@@ -1329,6 +1329,9 @@ export default function App() {
                     onOpenProfile={handleOpenProfile}
                     onOpenTransaction={handleOpenTransaction}
                     sendZap={sendZap}
+                    follows={follows}
+                    myPubkey={pubkey}
+                    isMuted={isMuted}
                   />
                 )}
               </div>
