@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useLayoutEffect, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Zi, Hi, Ri, Rpi, Bi } from "./icons.jsx";
-import { haptic, fmtSatsVal, replyCountBreakdown, repostAndQuoteCount as computeRepostCount, repostItemsFor, addressableCoordinate } from "../utils.js";
+import { haptic, replyCountBreakdown, repostAndQuoteCount as computeRepostCount, repostItemsFor, addressableCoordinate } from "../utils.js";
 import { useNavigation } from "../context/NavigationContext.jsx";
 import { broadcastEvent } from "../nostr.js";
 import ZapBadges from "./ZapBadges.jsx";
@@ -160,7 +160,6 @@ export default function NoteActions({
   // One row, Threads-style: the icon does the action, the number next to it
   // opens who did it (zappers, reactions, reposts/quotes, replies).
   const allIds = [event.id, ...additionalEventIds];
-  const zapSats = localZaps.reduce((s, z) => s + Math.round(z.amount / 1000), 0);
   const repostCount = (repostCountProp ?? computeRepostCount(event.id, allEvents, getLocalReposts?.(event.id)))
     + additionalEventIds.reduce((s, id) => s + computeRepostCount(id, allEvents, getLocalReposts?.(id)), 0);
   const openReplies = onOpenReplies ?? onOpenThread;
@@ -175,7 +174,7 @@ export default function NoteActions({
   // counts or the row's width change; runs before paint, so nothing flickers.
   const rowRef = useRef(null);
   const [compact, setCompact] = useState(false);
-  const countsKey = `${zapSats}|${reactions.length}|${rCount}|${repostCount}`;
+  const countsKey = `${localZaps.length}|${reactions.length}|${rCount}|${repostCount}`;
   useLayoutEffect(() => { setCompact(false); }, [countsKey]);
   useLayoutEffect(() => {
     const el = rowRef.current;
@@ -194,7 +193,8 @@ export default function NoteActions({
   // The number plus a short word ("3 replies") gives a bigger, clearer tap target.
   const count = (value, word, onOpen, ariaLabel, style) => {
     if (!value) return null;
-    const body = <>{value}{!compact && <span className="action-count-label">{word}</span>}</>;
+    // A real space (not a margin) keeps the underline continuous under "2 zaps"
+    const body = <span className="action-count-text">{value}{!compact && <>{" "}<span className="action-count-label">{word}</span></>}</span>;
     if (!onOpen) return <span className="action-count static" style={style}>{body}</span>;
     return (
       <button type="button" className="action-count" style={style} aria-label={ariaLabel}
@@ -229,7 +229,7 @@ export default function NoteActions({
           >
             <Zi />
           </button>
-          {count(localZaps.length ? fmtSatsVal(zapSats) : 0, "sats", onOpenZaps && (() => onOpenZaps({ eventId: event.id, zaps: localZaps })), `${localZaps.length} zaps, see who zapped`)}
+          {count(localZaps.length, plural(localZaps.length, "zap", "zaps"), onOpenZaps && (() => onOpenZaps({ eventId: event.id, zaps: localZaps })), `${localZaps.length} zaps, see who zapped`)}
           </div>
           <div className="action-group">
           <button ref={reactBtnRef} className={`action-btn${reaction ? " reacted" : ""}`} aria-label="React"
