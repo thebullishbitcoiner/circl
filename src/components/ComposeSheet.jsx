@@ -412,7 +412,10 @@ export default function ComposeSheet({ replyTo, quotedEvent, profiles, myPubkey,
                 {isVoiceReply
                   ? <p style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 12.5, color: "var(--text-faint)", margin: "2px 0 0", lineHeight: 1.4 }}>🎙 Voice message</p>
                   : <p style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 12.5, color: "var(--text-muted)", margin: "2px 0 0", lineHeight: 1.4, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", wordBreak: "break-word", overflowWrap: "anywhere" }}>
-                      {replyTo.content || (replyTo.kind === 30030 ? `😀 ${replyTo.tags?.find(t => t[0] === "title")?.[1] || replyTo.tags?.find(t => t[0] === "d")?.[1] || "emoji set"}` : "")}
+                      {replyTo.kind === 30030
+                        ? `😀 ${replyTo.tags?.find(t => t[0] === "title")?.[1] || replyTo.tags?.find(t => t[0] === "d")?.[1] || "emoji set"}`
+                        // Articles, calendar events, listings…: their title reads better than raw markdown
+                        : (isAddressableKind(replyTo.kind) && replyTo.tags?.find(t => t[0] === "title")?.[1]) || replyTo.content || ""}
                     </p>
                 }
               </div>

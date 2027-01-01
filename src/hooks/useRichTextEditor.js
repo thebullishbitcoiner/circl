@@ -40,7 +40,9 @@ export default function useRichTextEditor({ profiles, myPubkey, onTextChange, on
       }
     };
     div.childNodes.forEach(walk);
-    return result;
+    // contentEditable turns spaces next to a mention chip into non-breaking
+    // spaces; publish them as ordinary spaces.
+    return result.replace(/\u00a0/g, " ");
   };
 
   const handleInput = () => {
