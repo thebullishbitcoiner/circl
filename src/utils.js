@@ -309,6 +309,29 @@ export const repostAndQuoteCount = (eventId, pool, localReposts = []) => {
   return ids.size;
 };
 
+/**
+ * Who reposted or quoted a note, for the reposts list: kind 6/16 reposts and
+ * q-tagged quote notes found in `pool`, plus backfilled `localReposts` entries
+ * not already found there. `targetIds` covers older versions of the same note.
+ */
+export const repostItemsFor = (targetIds, pool = [], localReposts = []) => {
+  const ids = new Set(targetIds);
+  const quoted = pool.find(e => e.id === targetIds[0]) || null;
+  const items = [];
+  const seen = new Set();
+  for (const e of pool) {
+    if ((e.kind === 6 || e.kind === 16) && e.tags.some(t => t[0] === "e" && ids.has(t[1]))) {
+      seen.add(e.id); items.push({ type: "repost", pubkey: e.pubkey });
+    } else if (e.kind === 1 && !ids.has(e.id) && e.tags.some(t => t[0] === "q" && ids.has(t[1]))) {
+      seen.add(e.id); items.push({ type: "quote", pubkey: e.pubkey, event: e, quotedEvent: quoted });
+    }
+  }
+  for (const r of localReposts || []) {
+    if (r?.id && r.pubkey && !seen.has(r.id)) { seen.add(r.id); items.push({ type: "repost", pubkey: r.pubkey }); }
+  }
+  return items;
+};
+
 /** Thread root note id for `replyTo` (walks parents in `pool` when markers are missing). */
 export const threadRootId = (replyTo, pool = []) => {
   const marked = replyTo.tags?.find(t => t[0] === "e" && t[3] === "root")?.[1];

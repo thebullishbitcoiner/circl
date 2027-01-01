@@ -21,7 +21,7 @@ function NoteCard({
   resolveEventById,
   onPublish, publishEvent, onPrepend,
   publishHighlight,
-  getLocalZaps, addLocalZap, getLocalReactions, setLocalReaction,
+  getLocalZaps, addLocalZap, getLocalReactions, setLocalReaction, getLocalReposts,
   delay,
   replyingToPubkey = null,
   sendZap, defaultZapAmount = 21, defaultZapMsg = "", onZapFail,
@@ -211,6 +211,7 @@ function NoteCard({
               addLocalZap={addLocalZap}
               getLocalReactions={getLocalReactions}
               setLocalReaction={setLocalReaction}
+              getLocalReposts={getLocalReposts}
               sendZap={sendZap}
               defaultZapAmount={defaultZapAmount}
               defaultZapMsg={defaultZapMsg}

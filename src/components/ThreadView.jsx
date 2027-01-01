@@ -3,11 +3,10 @@ import { useNavigation } from "../context/NavigationContext.jsx";
 import Avatar from "./Avatar.jsx";
 import NoteContent from "./NoteContent.jsx";
 import NoteActions from "./NoteActions.jsx";
-import FocusedStatsRow from "./FocusedStatsRow.jsx";
 import HighlightPopover from "./HighlightPopover.jsx";
 import HighlightSheet from "./HighlightSheet.jsx";
 import { Bk } from "./icons.jsx";
-import { displayName, nip05OrNpub, relativeTime, isQuoteRepost, replyCountBreakdown, buildParentChain, buildSelfReplyChain, directReplyParentId, directReplyParentCoord, addressableCoordinate, parseBolt11Msats, zapperPubkeyFromKind9735, zapCommentFromKind9735 } from "../utils.js";
+import { displayName, nip05OrNpub, relativeTime, isQuoteRepost, buildParentChain, buildSelfReplyChain, directReplyParentId, directReplyParentCoord, addressableCoordinate, parseBolt11Msats, zapperPubkeyFromKind9735, zapCommentFromKind9735 } from "../utils.js";
 import useProfiles from "../hooks/useProfiles.js";
 import NoteContextMenu from "./NoteContextMenu.jsx";
 import NoteJsonModal from "./NoteJsonModal.jsx";
@@ -214,17 +213,13 @@ function ThreadNoteRow({
   getLocalZaps, addLocalZap, getLocalReactions, setLocalReaction, getLocalReposts, addLocalRepost, getLocalReplies, addLocalReply, onRequestModal, onDismissModal,
   sendZap, defaultZapAmount, defaultZapMsg, onZapFail,
   resolveEventById, onOpenPollVotes,
-  focusRef, hasConnector = false,
+  focusRef, hasConnector = false, scrollToReplies,
   threadMenuId, setThreadMenuId, onShowThreadJson,
   customEmojis,
   emojiSetBookmarks = [], onAddEmojiSet, onRemoveEmojiSet,
 }) {
-  const { onOpenGoal, onOpenPoll, onOpenCalendarEvent, onOpenEmojiSet, isTrusted, wotActive, isMuted } = useNavigation();
+  const { onOpenGoal, onOpenPoll, onOpenCalendarEvent, onOpenEmojiSet } = useNavigation();
   const [savingSet, setSavingSet] = useState(false);
-  const rCount = replyCountBreakdown(event.id, allEvents, getLocalReplies?.(event.id), pk =>
-    !!isMuted?.(pk) ||
-    (wotActive && !!isTrusted && !isTrusted(pk) && pk !== myPubkey && pk !== event.pubkey)
-  ).visible;
   const [highlightDraft, setHighlightDraft] = useState(null);
   const contentRef = useRef(null);
   const focused   = variant === "focused";
@@ -232,9 +227,6 @@ function ThreadNoteRow({
   const isSelf    = variant === "self-reply";
   const isReply   = variant === "reply";
   const clickable = isParent || isReply || isSelf;
-
-  const zaps      = getLocalZaps?.(event.id) ?? [];
-  const reactions = getLocalReactions?.(event.id) ?? [];
 
   return (
     <>
@@ -433,17 +425,13 @@ function ThreadNoteRow({
             );
           })()}
           </div>
-          {focused && (
-            <FocusedStatsRow eventId={event.id} rCount={rCount} allEvents={allEvents}
-              zaps={zaps} reactions={reactions} localReposts={getLocalReposts?.(event.id)}
-              onOpenZaps={onOpenZaps} onOpenReactions={onOpenReactions} onOpenReposts={onOpenReposts} />
-          )}
           {(focused || isParent || isReply || isSelf) && (
             <NoteActions
               event={event} profiles={profiles}
               myPubkey={myPubkey} myProfile={myProfile} events={allEvents}
               onOpenThread={onOpenThread} onOpenZaps={onOpenZaps}
               onOpenReactions={onOpenReactions} onOpenReposts={onOpenReposts}
+              onOpenReplies={focused ? scrollToReplies : undefined}
               onPublish={onPublish} publishEvent={publishEvent} onPrepend={onPrepend}
               onBookmark={onBookmark} isBookmarked={isBookmarked}
               getLocalZaps={getLocalZaps} addLocalZap={addLocalZap}
@@ -694,7 +682,14 @@ export default function ThreadView({
     onOpenThread?.(clickedEvent);
   };
 
+  // Focused note's reply count scrolls down to the replies
+  const scrollToReplies = () => {
+    const el = containerRef.current?.querySelector(".thread-replies-label");
+    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   const rowProps = {
+    scrollToReplies,
     profiles: mergedProfiles, allEvents,
     onOpenProfile, onOpenThread: handleRowOpenThread, onOpenHashtag,
     onOpenZaps, onOpenReactions, onOpenReposts,

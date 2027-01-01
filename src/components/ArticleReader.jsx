@@ -7,7 +7,6 @@ import NoteActions from "./NoteActions.jsx";
 import NoteCard from "./NoteCard.jsx";
 import NoteContextMenu from "./NoteContextMenu.jsx";
 import NoteJsonModal from "./NoteJsonModal.jsx";
-import FocusedStatsRow from "./FocusedStatsRow.jsx";
 import InlineCompose from "./InlineCompose.jsx";
 import { Bk } from "./icons.jsx";
 import { displayName, nip05OrNpub, parseArticle } from "../utils.js";
@@ -51,6 +50,7 @@ export default function ArticleReader({
 }) {
   const [highlightDraft, setHighlightDraft] = useState(null);
   const [comments, setComments] = useState([]);
+  const commentsRef = useRef(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [jsonOpen, setJsonOpen] = useState(false);
   const ref = useRef(null);
@@ -197,17 +197,6 @@ export default function ArticleReader({
             </div>
           </div>
 
-          <FocusedStatsRow
-            eventId={event.id}
-            rCount={comments.length}
-            allEvents={allEvents}
-            zaps={getLocalZaps?.(event.id) ?? []}
-            reactions={getLocalReactions?.(event.id) ?? []}
-            onOpenZaps={onOpenZaps}
-            onOpenReactions={onOpenReactions}
-            onOpenReposts={onOpenReposts}
-          />
-
           <div className="reader-header-actions">
             <NoteActions
               event={event}
@@ -219,6 +208,8 @@ export default function ArticleReader({
               onOpenZaps={onOpenZaps}
               onOpenReactions={onOpenReactions}
               onOpenReposts={onOpenReposts}
+              commentCount={comments.length}
+              onOpenReplies={() => commentsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
               onPublish={onPublish}
               publishEvent={publishEvent}
               onPrepend={onPrepend}
@@ -258,7 +249,7 @@ export default function ArticleReader({
         </div>
 
 
-        <div className="cal-comments-section">
+        <div className="cal-comments-section" ref={commentsRef} style={{ scrollMarginTop: 56 }}>
           <div className="cal-comments-header">
             <span className="cal-comments-title">Comments</span>
             {comments.length > 0 && (

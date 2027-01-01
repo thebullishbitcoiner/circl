@@ -5,7 +5,6 @@ import NoteActions from "./NoteActions.jsx";
 import NoteCard from "./NoteCard.jsx";
 import NoteContextMenu from "./NoteContextMenu.jsx";
 import NoteJsonModal from "./NoteJsonModal.jsx";
-import FocusedStatsRow from "./FocusedStatsRow.jsx";
 import InlineCompose from "./InlineCompose.jsx";
 import { Bk } from "./icons.jsx";
 import { displayName, nip05OrNpub, parseCalendarEvent, formatCalendarDate } from "../utils.js";
@@ -69,6 +68,7 @@ export default function EventDetailView({
   const [rsvping, setRsvping] = useState(false);
   const [localMyRsvp, setLocalMyRsvp] = useState(null);
   const [comments, setComments] = useState([]);
+  const commentsRef = useRef(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [jsonOpen, setJsonOpen] = useState(false);
 
@@ -251,18 +251,6 @@ export default function EventDetailView({
             </div>
           </div>
 
-          <FocusedStatsRow
-            eventId={event.id}
-            additionalEventIds={olderIds}
-            rCount={comments.length}
-            allEvents={events}
-            zaps={mergeLocal(getLocalZaps, event.id)}
-            reactions={mergeLocal(getLocalReactions, event.id)}
-            onOpenZaps={onOpenZaps}
-            onOpenReactions={onOpenReactions}
-            onOpenReposts={onOpenReposts}
-          />
-
           <div className="reader-header-actions">
             <NoteActions
               event={event}
@@ -275,6 +263,8 @@ export default function EventDetailView({
               onOpenZaps={onOpenZaps}
               onOpenReactions={onOpenReactions}
               onOpenReposts={onOpenReposts}
+              commentCount={comments.length}
+              onOpenReplies={() => commentsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
               onPublish={onPublish}
               publishEvent={publishEvent}
               onPrepend={onPrepend}
@@ -329,7 +319,7 @@ export default function EventDetailView({
           )}
         </div>
 
-        <div className="cal-comments-section">
+        <div className="cal-comments-section" ref={commentsRef} style={{ scrollMarginTop: 56 }}>
           <div className="cal-comments-header">
             <span className="cal-comments-title">Comments</span>
             {comments.length > 0 && (

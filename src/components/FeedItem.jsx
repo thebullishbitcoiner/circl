@@ -298,6 +298,7 @@ export default function FeedItem({
       likeCount={like.count}
       replyCount={replyCount(event.id, events, getLocalReplies?.(event.id))}
       repostCount={repostAndQuoteCount(event.id, events, getLocalReposts?.(event.id))}
+      getLocalReposts={getLocalReposts}
       myPubkey={myPubkey}
       myProfile={myProfile}
       onLike={onLike}

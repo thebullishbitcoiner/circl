@@ -1,7 +1,7 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useLayoutEffect, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Zi, Hi, Ri, Rpi, Bi } from "./icons.jsx";
-import { haptic, fmtSatsVal, replyCountBreakdown, repostAndQuoteCount as computeRepostCount, addressableCoordinate } from "../utils.js";
+import { haptic, fmtSatsVal, replyCountBreakdown, repostAndQuoteCount as computeRepostCount, repostItemsFor, addressableCoordinate } from "../utils.js";
 import { useNavigation } from "../context/NavigationContext.jsx";
 import { broadcastEvent } from "../nostr.js";
 import ZapBadges from "./ZapBadges.jsx";
@@ -14,7 +14,9 @@ import RepostSheet from "./RepostSheet.jsx";
 export default function NoteActions({
   event, profiles, myPubkey, myProfile, events: allEvents,
   repostCount: repostCountProp,
+  commentCount,   // overrides the reply count (e.g. NIP-22 comments on an article)
   onOpenThread, onOpenZaps, onOpenReactions, onOpenReposts,
+  onOpenReplies,   // reply count tapped; defaults to opening the thread
   onPublish, onBookmark, isBookmarked, publishEvent, onPrepend,
   getLocalZaps, addLocalZap, getLocalReactions, setLocalReaction, getLocalReposts, getLocalReplies,
   onRequestModal, onDismissModal,
@@ -29,7 +31,12 @@ export default function NoteActions({
   // version's id. Auto-detected from the event; kind-1 notes resolve to null.
   const coord = addressableCoord ?? addressableCoordinate(event);
 
-  const { isTrusted, wotActive, isMuted } = useNavigation();
+  const nav = useNavigation();
+  const { isTrusted, wotActive, isMuted } = nav;
+  // Lists behind the counts: fall back to the app-wide handlers when a card doesn't pass them
+  onOpenZaps      = onOpenZaps      ?? nav.onOpenZaps;
+  onOpenReactions = onOpenReactions ?? nav.onOpenReactions;
+  onOpenReposts   = onOpenReposts   ?? nav.onOpenReposts;
   // A reply is hidden if its author is muted or (when WoT is active) outside your
   // trust graph. You and the note's author always pass.
   const replyHidden = pk =>
@@ -47,7 +54,7 @@ export default function NoteActions({
     const extra = additionalEventIds.flatMap(id => (getLocalReactions?.(id) ?? []).filter(r => !r.id || !seen.has(r.id)));
     return [...primaryReactions, ...extra];
   })();
-  const rCount = replyStats.visible;
+  const rCount = commentCount ?? replyStats.visible;
   const primaryZaps = getLocalZaps?.(event.id) ?? [];
   const localZaps = additionalEventIds.length === 0 ? primaryZaps : (() => {
     const seen = new Set(primaryZaps.map(z => z.id).filter(Boolean));
@@ -150,6 +157,53 @@ export default function NoteActions({
     if (event.pubkey !== myPubkey) broadcastEvent(event, { silent: true });
   }, [reaction, publishReaction, event, myPubkey]);
 
+  // One row, Threads-style: the icon does the action, the number next to it
+  // opens who did it (zappers, reactions, reposts/quotes, replies).
+  const allIds = [event.id, ...additionalEventIds];
+  const zapSats = localZaps.reduce((s, z) => s + Math.round(z.amount / 1000), 0);
+  const repostCount = (repostCountProp ?? computeRepostCount(event.id, allEvents, getLocalReposts?.(event.id)))
+    + additionalEventIds.reduce((s, id) => s + computeRepostCount(id, allEvents, getLocalReposts?.(id)), 0);
+  const openReplies = onOpenReplies ?? onOpenThread;
+  const openReposts = onOpenReposts && (() => onOpenReposts({
+    eventId: event.id,
+    reposts: repostItemsFor(allIds, allEvents || [], allIds.flatMap(id => getLocalReposts?.(id) ?? [])),
+  }));
+  const plural = (n, one, many) => (n === 1 ? one : many);
+
+  // Labels ("3 replies") show whenever they fit. If big counts would push the row
+  // past the card's edge, this row falls back to bare numbers. Re-checked when the
+  // counts or the row's width change; runs before paint, so nothing flickers.
+  const rowRef = useRef(null);
+  const [compact, setCompact] = useState(false);
+  const countsKey = `${zapSats}|${reactions.length}|${rCount}|${repostCount}`;
+  useLayoutEffect(() => { setCompact(false); }, [countsKey]);
+  useLayoutEffect(() => {
+    const el = rowRef.current;
+    if (!compact && el && el.scrollWidth > el.clientWidth + 1) setCompact(true);
+  });
+  useEffect(() => {
+    const el = rowRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let lastW = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth !== lastW) { lastW = el.clientWidth; setCompact(false); }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // The number plus a short word ("3 replies") gives a bigger, clearer tap target.
+  const count = (value, word, onOpen, ariaLabel, style) => {
+    if (!value) return null;
+    const body = <>{value}{!compact && <span className="action-count-label">{word}</span>}</>;
+    if (!onOpen) return <span className="action-count static" style={style}>{body}</span>;
+    return (
+      <button type="button" className="action-count" style={style} aria-label={ariaLabel}
+        onClick={e => { e.stopPropagation(); onOpen(); }}>
+        {body}
+      </button>
+    );
+  };
+
   const handleReactPick = useCallback(picked => {
     haptic.tap();
     const isCustom = picked && typeof picked === "object";
@@ -166,16 +220,19 @@ export default function NoteActions({
       <div onClick={e => e.stopPropagation()} style={{ marginTop: 8 }}>
         <ZapBadges zaps={localZaps} eventId={event.id} profiles={profiles}
           onOpenZaps={() => onOpenZaps?.({ eventId: event.id, zaps: localZaps })} />
-        <div className="note-actions">
-          <button ref={zapBtnRef} className="action-btn"
+        <div className="note-actions" ref={rowRef}>
+          <div className="action-group">
+          <button ref={zapBtnRef} className="action-btn" aria-label="Zap"
             onClick={e => { e.stopPropagation(); handleZapInstant(); }}
             onMouseDown={e => { e.stopPropagation(); const t = setTimeout(() => { haptic.longPress(); setShowZapModal(true); }, 600); window.addEventListener("mouseup", () => clearTimeout(t), { once: true }); }}
             onTouchStart={e => { e.stopPropagation(); const t = setTimeout(() => { haptic.longPress(); setShowZapModal(true); }, 600); window.addEventListener("touchend", () => clearTimeout(t), { once: true }); }}
           >
             <Zi />
-            {localZaps.length ? fmtSatsVal(localZaps.reduce((s, z) => s + Math.round(z.amount / 1000), 0)) : ""}
           </button>
-          <button ref={reactBtnRef} className={`action-btn${reaction ? " reacted" : ""}`}
+          {count(localZaps.length ? fmtSatsVal(zapSats) : 0, "sats", onOpenZaps && (() => onOpenZaps({ eventId: event.id, zaps: localZaps })), `${localZaps.length} zaps, see who zapped`)}
+          </div>
+          <div className="action-group">
+          <button ref={reactBtnRef} className={`action-btn${reaction ? " reacted" : ""}`} aria-label="React"
             style={reaction ? { color: "var(--primary)" } : {}}
             onClick={e => { e.stopPropagation(); handleReact(); }}
             onMouseDown={e => { e.stopPropagation(); const t = setTimeout(() => { haptic.longPress(); const rect = reactBtnRef.current?.getBoundingClientRect(); openModal(<EmojiPickerSheet customEmojis={customEmojis} triggerRect={rect} onPick={emoji => { handleReactPick(emoji); dismiss(); }} onDismiss={dismiss} />); }, 600); window.addEventListener("mouseup", () => clearTimeout(t), { once: true }); }}
@@ -187,20 +244,27 @@ export default function NoteActions({
                 : <span style={{ fontSize: 14, lineHeight: 1 }}>{reaction}</span>
               : <svg width={14} height={14} viewBox="0 0 24 24" fill={reaction ? "var(--primary)" : "none"} stroke={reaction ? "var(--primary)" : "currentColor"} strokeWidth={2}><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" /></svg>
             }
-            {reactions.length || ""}
           </button>
-          <button className="action-btn"
+          {count(reactions.length, plural(reactions.length, "reaction", "reactions"), onOpenReactions && (() => onOpenReactions({ eventId: event.id, reactions })), `${reactions.length} reactions, see who reacted`, reaction ? { color: "var(--primary)" } : undefined)}
+          </div>
+          <div className="action-group">
+          <button className="action-btn" aria-label="Reply"
             onClick={e => { e.stopPropagation(); openModal(<ComposeSheet replyTo={event} profiles={profiles} myPubkey={myPubkey} myProfile={myProfile} events={allEvents} publishEvent={publishEvent} onPrepend={onPrepend} onDismiss={dismiss} customEmojis={customEmojis} />); }}>
-            <Ri />{rCount || ""}
+            <Ri />
           </button>
-          <button className="action-btn"
+          {count(rCount, commentCount != null ? plural(rCount, "comment", "comments") : plural(rCount, "reply", "replies"), openReplies && (() => openReplies(event)), `${rCount} replies, show replies`)}
+          </div>
+          <div className="action-group">
+          <button className="action-btn" aria-label="Repost"
             onClick={e => { e.stopPropagation(); openModal(<RepostSheet event={event} profiles={profiles} publishEvent={publishEvent} onPrepend={onPrepend} onQuoteRepost={() => openModal(<ComposeSheet quotedEvent={event} profiles={profiles} myPubkey={myPubkey} myProfile={myProfile} events={allEvents} publishEvent={publishEvent} onPrepend={onPrepend} onDismiss={dismiss} customEmojis={customEmojis} />)} onDismiss={dismiss} />); }}
             onMouseDown={e => { e.stopPropagation(); const t = setTimeout(() => { haptic.longPress(); openModal(<ComposeSheet quotedEvent={event} profiles={profiles} myPubkey={myPubkey} myProfile={myProfile} events={allEvents} publishEvent={publishEvent} onPrepend={onPrepend} onDismiss={dismiss} customEmojis={customEmojis} />); }, 600); window.addEventListener("mouseup", () => clearTimeout(t), { once: true }); }}
             onTouchStart={e => { e.stopPropagation(); const t = setTimeout(() => { haptic.longPress(); openModal(<ComposeSheet quotedEvent={event} profiles={profiles} myPubkey={myPubkey} myProfile={myProfile} events={allEvents} publishEvent={publishEvent} onPrepend={onPrepend} onDismiss={dismiss} customEmojis={customEmojis} />); }, 600); window.addEventListener("touchend", () => clearTimeout(t), { once: true }); }}
           >
-            <Rpi />{((repostCountProp ?? computeRepostCount(event.id, allEvents, getLocalReposts?.(event.id))) + additionalEventIds.reduce((s, id) => s + computeRepostCount(id, allEvents, getLocalReposts?.(id)), 0)) || ""}
+            <Rpi />
           </button>
-          <button className={`action-btn${isBookmarked?.(event) ? " saved" : ""}`}
+          {count(repostCount, plural(repostCount, "repost", "reposts"), openReposts, `${repostCount} reposts, see who reposted`)}
+          </div>
+          <button className={`action-btn${isBookmarked?.(event) ? " saved" : ""}`} aria-label="Bookmark"
             onClick={e => { e.stopPropagation(); onBookmark?.(event); }}>
             <Bi f={!!isBookmarked?.(event)} />
           </button>
