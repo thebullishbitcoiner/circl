@@ -679,8 +679,12 @@
 
   /* Reader content */
   .reader-content{max-width:640px;margin:0 auto;padding:0 20px 80px;}
+  .reader-back-to-top{display:block;margin:24px auto 0;padding:10px 16px;background:none;border:none;color:var(--text-faint);font-family:'DM Sans',sans-serif;font-size:13px;cursor:pointer;}
+  .reader-back-to-top span{text-decoration:underline;text-underline-offset:2px;}
+  .reader-back-to-top:hover{color:var(--text);}
   .reader-header{padding:20px 0 0;border-bottom:1px solid var(--border);margin-bottom:20px;animation:fadeUp .4s ease both;}
   .reader-header-actions{padding:2px 0 10px;}
+  .reader-footer-actions{margin-top:24px;padding:6px 0 0;border-top:1px solid var(--border);}
   .reader-title{font-family:'DM Sans',sans-serif;font-size:28px;font-weight:700;line-height:1.15;letter-spacing:-.6px;margin-bottom:10px;}
   .reader-summary{font-family:'DM Sans',sans-serif;font-size:15px;line-height:1.6;color:var(--text-muted);margin-bottom:10px;}
   .reader-hashtags{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px;}

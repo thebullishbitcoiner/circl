@@ -69,6 +69,10 @@ export default function NoteActions({
   const myReaction   = reactions.find(r => (r.pk ?? r) === myPubkey);
 
   const [reaction,     setReaction]     = useState(myReaction?.emoji || null);
+  // Keep in step with the shared store, e.g. when another action row for the same event reacts.
+  useEffect(() => {
+    if (myReaction?.emoji && !reaction) setReaction(myReaction.emoji);
+  }, [myReaction?.emoji]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Resolve a custom emoji string like ":name:" to an image URL.
   // Checks the stored reaction's own tags first (relay-loaded events already carry the URL),

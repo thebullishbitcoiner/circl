@@ -142,6 +142,36 @@ export default function ArticleReader({
     customEmojis,
   };
 
+  const actionProps = {
+    event,
+    profiles,
+    myPubkey,
+    myProfile,
+    events: allEvents,
+    onOpenThread,
+    onOpenZaps,
+    onOpenReactions,
+    onOpenReposts,
+    commentCount: comments.length,
+    onOpenReplies: () => commentsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    onPublish,
+    publishEvent,
+    onPrepend,
+    onBookmark,
+    isBookmarked,
+    getLocalZaps,
+    addLocalZap,
+    getLocalReactions,
+    setLocalReaction,
+    onRequestModal,
+    onDismissModal,
+    sendZap,
+    defaultZapAmount,
+    defaultZapMsg,
+    onZapFail,
+    customEmojis,
+  };
+
   return (
     <>
     <div ref={ref} className="slide-panel-scroll">
@@ -198,35 +228,7 @@ export default function ArticleReader({
           </div>
 
           <div className="reader-header-actions">
-            <NoteActions
-              event={event}
-              profiles={profiles}
-              myPubkey={myPubkey}
-              myProfile={myProfile}
-              events={allEvents}
-              onOpenThread={onOpenThread}
-              onOpenZaps={onOpenZaps}
-              onOpenReactions={onOpenReactions}
-              onOpenReposts={onOpenReposts}
-              commentCount={comments.length}
-              onOpenReplies={() => commentsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
-              onPublish={onPublish}
-              publishEvent={publishEvent}
-              onPrepend={onPrepend}
-              onBookmark={onBookmark}
-              isBookmarked={isBookmarked}
-              getLocalZaps={getLocalZaps}
-              addLocalZap={addLocalZap}
-              getLocalReactions={getLocalReactions}
-              setLocalReaction={setLocalReaction}
-              onRequestModal={onRequestModal}
-              onDismissModal={onDismissModal}
-              sendZap={sendZap}
-              defaultZapAmount={defaultZapAmount}
-              defaultZapMsg={defaultZapMsg}
-              onZapFail={onZapFail}
-              customEmojis={customEmojis}
-            />
+            <NoteActions {...actionProps} />
           </div>
         </div>
 
@@ -248,6 +250,9 @@ export default function ArticleReader({
           />
         </div>
 
+        <div className="reader-footer-actions">
+          <NoteActions {...actionProps} />
+        </div>
 
         <div className="cal-comments-section" ref={commentsRef} style={{ scrollMarginTop: 56 }}>
           <div className="cal-comments-header">
@@ -285,6 +290,14 @@ export default function ArticleReader({
             customEmojis={customEmojis}
           />
         </div>
+
+        <button
+          type="button"
+          className="reader-back-to-top"
+          onClick={() => ref.current?.scrollTo({ top: 0, behavior: "smooth" })}
+        >
+          ↑ <span>Back to top</span>
+        </button>
       </div>
     </div>
     {highlightDraft && (
