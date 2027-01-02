@@ -1,5 +1,22 @@
 import { avatarUrl, avatarInitial, fmtSats } from "../utils.js";
 
+// Defined at module level: a component declared inside ZapBadges would be a new
+// type on every render, so React would remount each badge (and reload its <img>),
+// which made avatars flicker whenever the action row re-rendered.
+function CompactBadge({ z, profiles, onOpenProfile }) {
+  const src = avatarUrl(z.zapper, profiles);
+  return (
+    <div className="zap-badge" onClick={() => onOpenProfile?.(z.zapper)}>
+      <div className="zap-badge-av">
+        {src
+          ? <img src={src} alt="" onError={e => { e.target.style.display = "none"; }} />
+          : avatarInitial(z.zapper, profiles)}
+      </div>
+      <div className="zap-badge-amt">{fmtSats(z.amount)}</div>
+    </div>
+  );
+}
+
 export default function ZapBadges({ zaps, eventId, profiles, onOpenProfile, onOpenZaps }) {
   if (!zaps?.length) return null;
 
@@ -9,17 +26,6 @@ export default function ZapBadges({ zaps, eventId, profiles, onOpenProfile, onOp
   const compact = hasUniqTop ? sorted.slice(1) : sorted;
   const visible   = compact.slice(0, top ? 3 : 4);
   const totalRest = compact.length;
-
-  const CompactBadge = ({ z }) => (
-    <div className="zap-badge" onClick={() => onOpenProfile?.(z.zapper)}>
-      <div className="zap-badge-av">
-        {avatarUrl(z.zapper, profiles)
-          ? <img src={avatarUrl(z.zapper, profiles)} alt="" onError={e => { e.target.style.display = "none"; }} />
-          : avatarInitial(z.zapper, profiles)}
-      </div>
-      <div className="zap-badge-amt">{fmtSats(z.amount)}</div>
-    </div>
-  );
 
   return (
     <div onClick={e => e.stopPropagation()} style={{ marginBottom: 8 }}>
@@ -46,7 +52,7 @@ export default function ZapBadges({ zaps, eventId, profiles, onOpenProfile, onOp
       )}
       {compact.length > 0 && (
         <div className="zap-row">
-          {visible.map((z, i) => <CompactBadge key={i} z={z} />)}
+          {visible.map((z, i) => <CompactBadge key={z.id || `${z.zapper}-${z.amount}-${i}`} z={z} profiles={profiles} onOpenProfile={onOpenProfile} />)}
           {totalRest > (top ? 3 : 4) && (
             <button
               onClick={e => { e.stopPropagation(); onOpenZaps?.({ eventId, zaps }); }}
