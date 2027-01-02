@@ -7,6 +7,9 @@ import { parseListing, formatPrice, listingBadges } from "../utils/listings.js";
 
 const FORMAT_LABEL = { physical: "Physical item", digital: "Digital item" };
 
+// Whitespace-insensitive, so "a. \nb" and "a.\nb" compare equal.
+const norm = s => (s || "").replace(/\s+/g, " ").trim();
+
 /** Read-only body of a listing: photos, price, status, details, description. */
 export default function ListingView({ event, profiles, myPubkey, onOpenProfile, scrollable = false }) {
   const [zapOutOpen, setZapOutOpen] = useState(false);
@@ -17,6 +20,8 @@ export default function ListingView({ event, profiles, myPubkey, onOpenProfile, 
   const badges = listingBadges(l);
   const sellerLnAddr = profiles?.[event.pubkey]?.lud16 || profiles?.[event.pubkey]?.lud06 || null;
   const mosaicItems = l.images.map(({ url }) => ({ url, type: "image" }));
+  // Many clients copy the description into the summary; don't show it twice.
+  const showSummary = !!l.summary && !norm(event.content).startsWith(norm(l.summary));
   const details = [
     l.format && FORMAT_LABEL[l.format] ? ["Type", FORMAT_LABEL[l.format]] : null,
     l.stock != null && l.stock > 0 ? ["In stock", String(l.stock)] : null,
@@ -41,7 +46,7 @@ export default function ListingView({ event, profiles, myPubkey, onOpenProfile, 
           ))}
         </div>
         {price && <div style={{ fontSize: 16, fontWeight: 700, color: "var(--primary)", marginBottom: 8 }}>{price}</div>}
-        {l.summary && <div style={{ fontSize: 14, color: "var(--text-secondary, var(--text-faint))", marginBottom: 10 }}>{l.summary}</div>}
+        {showSummary && <div style={{ fontSize: 14, color: "var(--text-secondary, var(--text-faint))", marginBottom: 10 }}>{l.summary}</div>}
         {l.location && (
           <div style={{ fontSize: 13, color: "var(--text-faint)", display: "flex", alignItems: "center", gap: 4, marginBottom: 10 }}>
             <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} style={{ flexShrink: 0 }}><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>
