@@ -1,6 +1,9 @@
 import { useState, useRef, useCallback, useLayoutEffect, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Zi, Hi, Ri, Rpi, Bi } from "./icons.jsx";
+
+// Action row icon size (px). Count text size lives in app.css (.note-actions).
+const ICON = 16;
 import { haptic, replyCountBreakdown, repostAndQuoteCount as computeRepostCount, repostItemsFor, addressableCoordinate } from "../utils.js";
 import { useNavigation } from "../context/NavigationContext.jsx";
 import { broadcastEvent } from "../nostr.js";
@@ -227,7 +230,7 @@ export default function NoteActions({
             onMouseDown={e => { e.stopPropagation(); const t = setTimeout(() => { haptic.longPress(); setShowZapModal(true); }, 600); window.addEventListener("mouseup", () => clearTimeout(t), { once: true }); }}
             onTouchStart={e => { e.stopPropagation(); const t = setTimeout(() => { haptic.longPress(); setShowZapModal(true); }, 600); window.addEventListener("touchend", () => clearTimeout(t), { once: true }); }}
           >
-            <Zi />
+            <Zi s={ICON} />
           </button>
           {count(localZaps.length, plural(localZaps.length, "zap", "zaps"), onOpenZaps && (() => onOpenZaps({ eventId: event.id, zaps: localZaps })), `${localZaps.length} zaps, see who zapped`)}
           </div>
@@ -240,9 +243,9 @@ export default function NoteActions({
           >
             {reaction && reaction !== "💜"
               ? reactionEmojiUrl
-                ? <img src={reactionEmojiUrl} alt={reaction} style={{ width: 16, height: 16, objectFit: "contain", verticalAlign: "middle", display: "inline-block" }} />
-                : <span style={{ fontSize: 14, lineHeight: 1 }}>{reaction}</span>
-              : <svg width={14} height={14} viewBox="0 0 24 24" fill={reaction ? "var(--primary)" : "none"} stroke={reaction ? "var(--primary)" : "currentColor"} strokeWidth={2}><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" /></svg>
+                ? <img src={reactionEmojiUrl} alt={reaction} style={{ width: ICON + 2, height: ICON + 2, objectFit: "contain", verticalAlign: "middle", display: "inline-block" }} />
+                : <span style={{ fontSize: ICON, lineHeight: 1 }}>{reaction}</span>
+              : <svg width={ICON} height={ICON} viewBox="0 0 24 24" fill={reaction ? "var(--primary)" : "none"} stroke={reaction ? "var(--primary)" : "currentColor"} strokeWidth={2}><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" /></svg>
             }
           </button>
           {count(reactions.length, plural(reactions.length, "reaction", "reactions"), onOpenReactions && (() => onOpenReactions({ eventId: event.id, reactions })), `${reactions.length} reactions, see who reacted`, reaction ? { color: "var(--primary)" } : undefined)}
@@ -250,7 +253,7 @@ export default function NoteActions({
           <div className="action-group">
           <button className="action-btn" aria-label="Reply"
             onClick={e => { e.stopPropagation(); openModal(<ComposeSheet replyTo={event} profiles={profiles} myPubkey={myPubkey} myProfile={myProfile} events={allEvents} publishEvent={publishEvent} onPrepend={onPrepend} onDismiss={dismiss} customEmojis={customEmojis} />); }}>
-            <Ri />
+            <Ri s={ICON} />
           </button>
           {count(rCount, commentCount != null ? plural(rCount, "comment", "comments") : plural(rCount, "reply", "replies"), openReplies && (() => openReplies(event)), `${rCount} replies, show replies`)}
           </div>
@@ -260,13 +263,13 @@ export default function NoteActions({
             onMouseDown={e => { e.stopPropagation(); const t = setTimeout(() => { haptic.longPress(); openModal(<ComposeSheet quotedEvent={event} profiles={profiles} myPubkey={myPubkey} myProfile={myProfile} events={allEvents} publishEvent={publishEvent} onPrepend={onPrepend} onDismiss={dismiss} customEmojis={customEmojis} />); }, 600); window.addEventListener("mouseup", () => clearTimeout(t), { once: true }); }}
             onTouchStart={e => { e.stopPropagation(); const t = setTimeout(() => { haptic.longPress(); openModal(<ComposeSheet quotedEvent={event} profiles={profiles} myPubkey={myPubkey} myProfile={myProfile} events={allEvents} publishEvent={publishEvent} onPrepend={onPrepend} onDismiss={dismiss} customEmojis={customEmojis} />); }, 600); window.addEventListener("touchend", () => clearTimeout(t), { once: true }); }}
           >
-            <Rpi />
+            <Rpi s={ICON} />
           </button>
           {count(repostCount, plural(repostCount, "repost", "reposts"), openReposts, `${repostCount} reposts, see who reposted`)}
           </div>
           <button className={`action-btn${isBookmarked?.(event) ? " saved" : ""}`} aria-label="Bookmark"
             onClick={e => { e.stopPropagation(); onBookmark?.(event); }}>
-            <Bi f={!!isBookmarked?.(event)} />
+            <Bi f={!!isBookmarked?.(event)} s={ICON} />
           </button>
         </div>
         {filteredReplyCount > 0 && (
