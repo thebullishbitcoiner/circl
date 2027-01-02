@@ -4,6 +4,8 @@ import { Zi, Hi, Ri, Rpi, Bi } from "./icons.jsx";
 
 // Action row icon size (px). Count text size lives in app.css (.note-actions).
 const ICON = 16;
+// When labels don't all fit, they're hidden in this order (longest words first).
+const LABEL_DROP_ORDER = ["react", "repost", "reply", "zap"];
 import { haptic, replyCountBreakdown, repostAndQuoteCount as computeRepostCount, repostItemsFor, addressableCoordinate } from "../utils.js";
 import { useNavigation } from "../context/NavigationContext.jsx";
 import { broadcastEvent } from "../nostr.js";
@@ -172,32 +174,34 @@ export default function NoteActions({
   }));
   const plural = (n, one, many) => (n === 1 ? one : many);
 
-  // Labels ("3 replies") show whenever they fit. If big counts would push the row
-  // past the card's edge, this row falls back to bare numbers. Re-checked when the
-  // counts or the row's width change; runs before paint, so nothing flickers.
+  // Labels ("3 replies") show whenever they fit. If the row would run past the
+  // card's edge, labels drop one at a time, longest word first, until it fits
+  // (the numbers stay). Re-checked when the counts or the row's width change;
+  // runs before paint, so nothing flickers.
   const rowRef = useRef(null);
-  const [compact, setCompact] = useState(false);
+  const [dropped, setDropped] = useState(0);   // how many of LABEL_DROP_ORDER are hidden
   const countsKey = `${localZaps.length}|${reactions.length}|${rCount}|${repostCount}`;
-  useLayoutEffect(() => { setCompact(false); }, [countsKey]);
+  useLayoutEffect(() => { setDropped(0); }, [countsKey]);
   useLayoutEffect(() => {
     const el = rowRef.current;
-    if (!compact && el && el.scrollWidth > el.clientWidth + 1) setCompact(true);
+    if (dropped < LABEL_DROP_ORDER.length && el && el.scrollWidth > el.clientWidth + 1) setDropped(d => d + 1);
   });
   useEffect(() => {
     const el = rowRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     let lastW = el.clientWidth;
     const ro = new ResizeObserver(() => {
-      if (el.clientWidth !== lastW) { lastW = el.clientWidth; setCompact(false); }
+      if (el.clientWidth !== lastW) { lastW = el.clientWidth; setDropped(0); }
     });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
   // The number plus a short word ("3 replies") gives a bigger, clearer tap target.
-  const count = (value, word, onOpen, ariaLabel, style) => {
+  const count = (key, value, word, onOpen, ariaLabel, style) => {
     if (!value) return null;
+    const showWord = LABEL_DROP_ORDER.indexOf(key) >= dropped;
     // A real space (not a margin) keeps the underline continuous under "2 zaps"
-    const body = <span className="action-count-text">{value}{!compact && <>{" "}<span className="action-count-label">{word}</span></>}</span>;
+    const body = <span className="action-count-text">{value}{showWord && <>{" "}<span className="action-count-label">{word}</span></>}</span>;
     if (!onOpen) return <span className="action-count static" style={style}>{body}</span>;
     return (
       <button type="button" className="action-count" style={style} aria-label={ariaLabel}
@@ -232,7 +236,7 @@ export default function NoteActions({
           >
             <Zi s={ICON} />
           </button>
-          {count(localZaps.length, plural(localZaps.length, "zap", "zaps"), onOpenZaps && (() => onOpenZaps({ eventId: event.id, zaps: localZaps })), `${localZaps.length} zaps, see who zapped`)}
+          {count("zap", localZaps.length, plural(localZaps.length, "zap", "zaps"), onOpenZaps && (() => onOpenZaps({ eventId: event.id, zaps: localZaps })), `${localZaps.length} zaps, see who zapped`)}
           </div>
           <div className="action-group">
           <button ref={reactBtnRef} className={`action-btn${reaction ? " reacted" : ""}`} aria-label="React"
@@ -248,14 +252,14 @@ export default function NoteActions({
               : <svg width={ICON} height={ICON} viewBox="0 0 24 24" fill={reaction ? "var(--primary)" : "none"} stroke={reaction ? "var(--primary)" : "currentColor"} strokeWidth={2}><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" /></svg>
             }
           </button>
-          {count(reactions.length, plural(reactions.length, "reaction", "reactions"), onOpenReactions && (() => onOpenReactions({ eventId: event.id, reactions })), `${reactions.length} reactions, see who reacted`, reaction ? { color: "var(--primary)" } : undefined)}
+          {count("react", reactions.length, plural(reactions.length, "reaction", "reactions"), onOpenReactions && (() => onOpenReactions({ eventId: event.id, reactions })), `${reactions.length} reactions, see who reacted`, reaction ? { color: "var(--primary)" } : undefined)}
           </div>
           <div className="action-group">
           <button className="action-btn" aria-label="Reply"
             onClick={e => { e.stopPropagation(); openModal(<ComposeSheet replyTo={event} profiles={profiles} myPubkey={myPubkey} myProfile={myProfile} events={allEvents} publishEvent={publishEvent} onPrepend={onPrepend} onDismiss={dismiss} customEmojis={customEmojis} />); }}>
             <Ri s={ICON} />
           </button>
-          {count(rCount, commentCount != null ? plural(rCount, "comment", "comments") : plural(rCount, "reply", "replies"), openReplies && (() => openReplies(event)), `${rCount} replies, show replies`)}
+          {count("reply", rCount, (commentCount != null || coord) ? plural(rCount, "comment", "comments") : plural(rCount, "reply", "replies"), openReplies && (() => openReplies(event)), `${rCount} replies, show replies`)}
           </div>
           <div className="action-group">
           <button className="action-btn" aria-label="Repost"
@@ -265,7 +269,7 @@ export default function NoteActions({
           >
             <Rpi s={ICON} />
           </button>
-          {count(repostCount, plural(repostCount, "repost", "reposts"), openReposts, `${repostCount} reposts, see who reposted`)}
+          {count("repost", repostCount, plural(repostCount, "repost", "reposts"), openReposts, `${repostCount} reposts, see who reposted`)}
           </div>
           <button className={`action-btn${isBookmarked?.(event) ? " saved" : ""}`} aria-label="Bookmark"
             onClick={e => { e.stopPropagation(); onBookmark?.(event); }}>
